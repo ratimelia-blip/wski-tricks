@@ -85,6 +85,23 @@ credited via the demo driver; pad gestures verified with real touch events.
 **Limits**: stepovers, ski-line, toe-hold and twisting flips not yet; 6-flip limit and reverse/sequence rules
 belong to official scoring (next); difficulty calibration needs an expert's feel; no real-phone test yet.
 
+## Update — everything else from the spec
+- **Flip fix**: late-pop window (0.12 s after lift-off), instant load on vertical drag, on-screen reasons.
+- **Official scoring** (`TrickScoringSystem`): basic/reverse, repeats (9.21a), max-points sequence (9.19), 180s between
+  (9.21h), same-pass reverse, 6 flips, out-of-time / positional, fall cancels (13 rule tests).
+- **Competition** (`CompetitionManager`): red/green buoys, 20 s clock from first trick after the buoy (or +15 m),
+  fall ends pass, pass 2 opposite direction + own speed, results/breakdown/personal best/placement vs a labelled
+  simulated field.
+- **Toe-hold**: strap at the foot (low rope), one-leg balance, strap limit, no flips, 9.21i foot-touch proxy; TS…TW7B.
+- **Stepovers / ski-line / twisting flips**: STEP and LINE hold buttons, timing rules 9.21e/f, WL*, WL5L*, TWL*, LB/LF,
+  SL*, BFLB/BFLF/BFLBB/BFLO/BFL5*, FFLB/FFLF/FFLBB/FFL5F, BFLSL*.
+- **Sound** (synthesised, simulation-driven), **Training** (0.5× slow motion, 8 s replay, auto-reset), **Career** (5 levels,
+  20 challenges, unlocks: evening lake, vest/ski colours), **stats**, **local leaderboard**, **trick guide**, **tutorial**.
+
+**Not done / honest limits**: online leaderboards (no server); 2-ski tricks; handle passes and hand-to-hand rule for
+540 flips not simulated; stepover rope contact is a timed leg action, not a rope-collision; graphics are procedural,
+not premium art; no real-phone or APK test yet (needs the GitHub repo for the cloud build).
+
 ## Rulebook anomalies found (IWWF 2026, 9.22)
 See `RULEBOOK_ANOMALIES` in `src/rules/trickDatabase.ts` (duplicate TWB row, missing #51/#64, unnumbered
 W9F/WL7B, BFLLB described but not charted, substitution c lists #48, etc.).

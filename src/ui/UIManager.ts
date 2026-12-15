@@ -6,6 +6,8 @@ import type { Simulation } from '../sim/Simulation';
 import type { TrickAttempt } from '../tricks/TrickRecognitionEngine';
 import type { RunResult, ScoredTrick } from '../tricks/TrickScoringSystem';
 import type { CompetitionManager } from '../game/CompetitionManager';
+import { CareerManager, CHALLENGES, LEVELS } from '../game/CareerManager';
+import { getTricks } from '../rules/trickDatabase';
 
 const STATUS_TEXT: Record<string, string> = {
   basic: 'scored', reverse: 'reverse — scored', repeat: 'repeat — 0 (9.21a)', 'not-credited': 'no credit', 'out-of-time': 'after 20 s — 0 (9.17a)',
@@ -17,6 +19,7 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export class UIManager {
   private lastLanding = 0;
+  career?: CareerManager;
   constructor(private settings: Settings, private onStart: () => void, private onChange: () => void) {}
 
   showMenu(show: boolean) { $('menu').style.display = show ? 'flex' : 'none'; if (show) this.buildMenu(); }
@@ -45,11 +48,16 @@ export class UIManager {
     const s = this.settings;
     const c = $('menu-card'); c.innerHTML = '';
     const h = document.createElement('h1');
-    h.innerHTML = 'Waterski Tricks <small>Skiing, surface tricks, wake spins and flips (practice) — official pass scoring and toe-hold come next</small>';
+    h.innerHTML = 'Waterski Tricks <small>IWWF Tricks — surface, wake, flips, toe-hold, stepovers, ski-line · official 2026 scoring</small>';
     c.appendChild(h);
     // hidden developer mode: tap the title 5 times
     let taps = 0; h.onclick = () => { if (++taps >= 5) { taps = 0; s.debug = !s.debug; this.onChange(); document.getElementById('btn-dbg')!.style.display = s.debug ? '' : 'none'; } };
-    c.appendChild(this.seg('Mode', [{ v: 'free', t: 'Free ski / practice' }, { v: 'competition', t: 'Competition (2 × 20 s, official scoring)' }] as { v: Settings['mode']; t: string }[], () => s.mode, (v) => (s.mode = v)));
+    const nav = document.createElement('div'); nav.className = 'nav';
+    for (const [t, fn] of [['Career', () => this.showCareer()], ['Athlete & stats', () => this.showAthlete()], ['Leaderboard', () => this.showLeaderboard()], ['Trick guide', () => this.showTrickGuide()], ['How to play', () => this.showTutorial(0)]] as [string, () => void][]) {
+      const b = document.createElement('button'); b.textContent = t; b.onclick = fn; nav.appendChild(b);
+    }
+    c.appendChild(nav);
+    c.appendChild(this.seg('Mode', [{ v: 'free', t: 'Free ski' }, { v: 'training', t: 'Training (slow-mo, replay)' }, { v: 'competition', t: 'Competition (2 × 20 s, official scoring)' }] as { v: Settings['mode']; t: string }[], () => s.mode, (v) => (s.mode = v)));
     c.appendChild(this.seg('Boat speed (game presets — Rule 9.03: skier\'s choice)', SPEED_PRESETS.map((p) => ({ v: p.kmh, t: `${p.label} ${p.kmh}` })), () => s.speedKmh, (v) => (s.speedKmh = v)));
     c.appendChild(this.range('Exact speed', SPEED_MIN_KMH, SPEED_MAX_KMH, 0.5, () => s.speedKmh, (v) => (s.speedKmh = v), (v) => `${v.toFixed(1)} km/h`));
     c.appendChild(this.range('Rope length (Rule 5.10: any length)', ROPE.minLength, ROPE.maxLength, 0.5, () => s.ropeLength, (v) => (s.ropeLength = v), (v) => `${v.toFixed(1)} m`));
@@ -59,6 +67,8 @@ export class UIManager {
     c.appendChild(this.seg('Graphics', (['low', 'medium', 'high'] as Quality[]).map((q) => ({ v: q, t: q[0].toUpperCase() + q.slice(1) })), () => s.quality, (v) => (s.quality = v)));
     c.appendChild(this.seg('Controls', [{ v: 'r', t: 'Stick left' }, { v: 'l', t: 'Stick right' }], () => (s.leftHanded ? 'l' : 'r'), (v) => (s.leftHanded = v === 'l')));
     c.appendChild(this.range('Stick sensitivity', 0.6, 1.8, 0.05, () => s.sensitivity, (v) => (s.sensitivity = v), (v) => v.toFixed(2)));
+    c.appendChild(this.seg('Sound', [{ v: 'on', t: 'On' }, { v: 'off', t: 'Off' }], () => (s.sound ? 'on' : 'off'), (v) => (s.sound = v === 'on')));
+    c.appendChild(this.seg('Menu music', [{ v: 'on', t: 'On' }, { v: 'off', t: 'Off' }], () => (s.music ? 'on' : 'off'), (v) => (s.music = v === 'on')));
     c.appendChild(this.seg('Haptics', [{ v: 'on', t: 'On' }, { v: 'off', t: 'Off' }], () => (s.haptics ? 'on' : 'off'), (v) => (s.haptics = v === 'on')));
     const go = document.createElement('button'); go.id = 'go'; go.textContent = 'SKI ▶'; go.onclick = () => this.onStart();
     c.appendChild(go);
@@ -176,5 +186,63 @@ export class UIManager {
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => { delete el.dataset.toast; }, 2200);
   }
+  private back() { this.hideOverlay(); }
+
+  showCareer() {
+    const k = this.career!; const lvl = k.level;
+    const rows = CHALLENGES.map((list, i) => `<h3 style="margin:8px 0 2px">${LEVELS[i]} ${i < lvl ? '✓' : i === lvl ? '← current' : '🔒'}</h3><table>` +
+      list.map((c) => `<tr><td class="${k.done.has(c.id) ? 'ok' : i > lvl ? 'muted' : ''}">${k.done.has(c.id) ? '✓' : '○'} ${esc(c.text)}</td></tr>`).join('') + '</table>').join('');
+    this.showOverlay(`<h2>Career · <b>${LEVELS[lvl]}</b></h2><div class="muted">Complete every challenge of a level to reach the next. Levels unlock the evening lake and new vest and ski colours (Athlete). Challenges count in free ski, training and competition.</div>${rows}`, [{ t: 'Back', on: () => this.back() }]);
+  }
+
+  showAthlete() {
+    const k = this.career!; const st = k.stats; const un = k.unlocked();
+    const sw = (arr: string[], cur: string, key: 'vest' | 'ski') => arr.map((c) => `<button data-k="${key}" data-c="${c}" style="width:40px;height:40px;border-radius:50%;margin:3px;background:${c};border:3px solid ${c === cur ? '#f2c230' : '#fff4'}"></button>`).join('');
+    const lakes = ['day', 'evening'].map((l) => `<button data-k="lake" data-c="${l}" ${un.lakes.has(l) ? '' : 'disabled'} style="margin:3px;padding:8px 12px;border-radius:8px;border:1px solid #fff4;background:${this.settings.lake === l ? 'var(--accent)' : '#ffffff14'};color:${this.settings.lake === l ? '#111' : 'inherit'}">${l === 'day' ? 'Day lake' : 'Evening lake' + (un.lakes.has(l) ? '' : ' 🔒 Advanced')}</button>`).join('');
+    const top = Object.entries(st.perTrick).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([c, n]) => `${esc(c)} ×${n}`).join(' · ') || '—';
+    this.showOverlay(`<h2>Athlete</h2>
+      <div class="muted">Vest</div>${sw(un.vests, this.settings.vest, 'vest')}
+      <div class="muted">Ski</div>${sw(un.skis, this.settings.ski, 'ski')}
+      <div class="muted">Lake</div>${lakes}
+      <h3 style="margin:10px 0 2px">Statistics</h3><table>
+      <tr><td>Tricks attempted</td><td class="p">${st.tricks}</td></tr><tr><td>Credited</td><td class="p">${st.credited}</td></tr><tr><td>Failed</td><td class="p">${st.failed}</td></tr>
+      <tr><td>Success rate</td><td class="p">${(k.successRate * 100).toFixed(0)}%</td></tr><tr><td>Competitions</td><td class="p">${st.runs}</td></tr>
+      <tr><td>Best score</td><td class="p">${st.bestScore}</td></tr><tr><td>Best pass</td><td class="p">${st.bestPass}</td></tr><tr><td>Average score</td><td class="p">${k.averageScore.toFixed(0)}</td></tr>
+      <tr><td>Wins (vs simulated field)</td><td class="p">${st.wins}</td></tr></table>
+      <div class="muted">Most credited tricks: ${top}</div>`, [{ t: 'Back', on: () => this.back() }]);
+    $('overlay-card').querySelectorAll('button[data-k]').forEach((b) => (b as HTMLButtonElement).onclick = () => {
+      const el = b as HTMLElement; (this.settings as any)[el.dataset.k!] = el.dataset.c; this.onChange(); this.showAthlete();
+    });
+  }
+
+  showLeaderboard() {
+    const lb = this.career!.stats.leaderboard;
+    this.showOverlay(`<h2>Leaderboard</h2><div class="muted">Your best competition runs on this device (online leaderboards are not built — no server yet).</div><table>${lb.length ? lb.map((x, i) => `<tr><td>${i + 1}</td><td>${x.date}</td><td>${x.speed} km/h</td><td class="p">${x.score}</td></tr>`).join('') : '<tr><td class="muted">No competitions yet</td></tr>'}</table>`, [{ t: 'Back', on: () => this.back() }]);
+  }
+
+  showTrickGuide() {
+    const how: Record<string, string> = {
+      surface: 'Quick sideways drag on the pad (no load) turns the ski; let go to stop. Keep the stick centred.',
+      wake: 'Cut at the wake, HOLD the pad, drag sideways (each step 180°), release at the top. Tuck in the air to rotate faster.',
+      flip: 'Cut hard, HOLD the pad, drag DOWN (back) or UP (front), sideways adds a twist; release at the top, tuck to finish.',
+    };
+    const rows = getTricks().map((t) => `<tr><td><b>${esc(t.code)}</b></td><td>${esc(t.chartText)}${t.hold === 'toe' ? ' · toe' : ''}${t.stepover ? ' · STEP' : ''}${t.skiLine ? ' · LINE' : ''}</td><td class="p">${t.oneSki.bas ?? '—'}</td><td class="p">${t.oneSki.rev ?? '—'}</td></tr>`).join('');
+    this.showOverlay(`<h2>Trick guide</h2><div class="muted">${esc(how.surface)}<br>${esc(how.wake)}<br>${esc(how.flip)}<br>Toe tricks: press Toe first. Stepovers: hold STEP with the turn. Ski-line: hold LINE in the air.</div>
+      <table><tr><td class="muted">Code</td><td class="muted">Trick (IWWF 2026 9.22)</td><td class="muted p">1 ski</td><td class="muted p">reverse</td></tr>${rows}</table>`, [{ t: 'Back', on: () => this.back() }]);
+  }
+
+  showTutorial(i: number, onDone?: () => void) {
+    const pages = [
+      ['1 · Ski and cut', 'Drag anywhere on the LEFT half: sideways leans and edges the ski, pulling down leans back against the rope. Lean the other way to cut back across the wake. Over-lean or lean forward under load and you fall.'],
+      ['2 · Load and pop', 'HOLD the round pad on the right while you edge up the wake — that loads your legs. RELEASE at the top of the wake to pop into the air. Land facing forward or backward.'],
+      ['3 · Turns, spins and flips', 'On flat water: a quick sideways drag on the pad turns the ski (180, 360, side slide). On the wake: hold the pad, then drag sideways (180° steps) or up/down (front/back flip), release at the top. In the air hold to tuck (faster), let go to open (slower).'],
+      ['4 · Toe-hold, stepovers, ski-line', 'Toe puts your free foot in the rope’s strap. Hold STEP during a turn for a stepover; hold LINE in the air for a ski-line. Competition mode: two 20-second passes, official IWWF scoring.'],
+    ];
+    const [h, b] = pages[i];
+    this.showOverlay(`<h2>${esc(h)}</h2><p style="font-size:16px;line-height:1.5">${esc(b)}</p><div class="muted">${i + 1} / ${pages.length}</div>`,
+      i < pages.length - 1 ? [{ t: 'Next', on: () => this.showTutorial(i + 1, onDone) }, { t: 'Skip', alt: true, on: () => { this.back(); onDone?.(); } }]
+        : [{ t: 'Got it', on: () => { this.back(); onDone?.(); } }]);
+  }
+
   clearTricks() { this.recent = []; $('tlog').innerHTML = ''; $('trick').textContent = ''; }
 }

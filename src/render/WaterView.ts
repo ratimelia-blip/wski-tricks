@@ -87,7 +87,14 @@ export class WaterView {
     scene.add(this.far);
   }
 
-  update(t: number, wake: WakeGenerator, centerX: number, centerZ: number) {
+  setLake(l: 'day' | 'evening') {
+    const ev = l === 'evening';
+    this.uniforms.uDeep.value.set(ev ? '#2a2f4a' : '#0b3a4a'); this.uniforms.uShallow.value.set(ev ? '#6b5470' : '#1f6f7a');
+    this.uniforms.uSky.value.set(ev ? '#f0b88c' : '#bcd9ea'); this.uniforms.uFogColor.value.set(ev ? '#e8b48a' : '#cfe3ee');
+    (this.far.material as THREE.MeshBasicMaterial).color.set(ev ? '#5a4a62' : '#2b6576');
+  }
+
+  update(t: number, wake: Pick<WakeGenerator, 'boatX' | 'boatZ' | 'transomOffset' | 'amp'>, centerX: number, centerZ: number) {
     this.uniforms.uTime.value = t;
     this.uniforms.uBoatX.value = wake.boatX;
     this.uniforms.uBoatZ.value = wake.boatZ;

@@ -21,6 +21,9 @@ export class SkierView {
   private joints: Record<string, THREE.Mesh> = {};
   private head: THREE.Mesh;
   private bib!: THREE.Mesh;
+  vestMat!: THREE.MeshStandardMaterial;
+  skiMat!: THREE.MeshStandardMaterial;
+  setColors(vest: string, ski: string) { this.vestMat.color.set(vest); this.skiMat.color.set(ski); }
   private torso: THREE.Mesh;
   private pelvis: THREE.Mesh;
   private tmp = new THREE.Vector3();
@@ -31,7 +34,7 @@ export class SkierView {
     const skin = new THREE.MeshStandardMaterial({ color: '#c08a64', roughness: 0.65 });
     const suit = new THREE.MeshStandardMaterial({ color: '#16324f', roughness: 0.55 });
     const shorts = new THREE.MeshStandardMaterial({ color: '#111418', roughness: 0.7 });
-    const vest = new THREE.MeshStandardMaterial({ color: '#d43a2f', roughness: 0.5 });
+    const vest = this.vestMat = new THREE.MeshStandardMaterial({ color: '#d43a2f', roughness: 0.5 });
     const capsule = (r: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, 1, 4, 10), mat); m.castShadow = shadows; this.group.add(m); return m; };
     const sphere = (r: number, mat: THREE.Material) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), mat); m.castShadow = shadows; this.group.add(m); return m; };
     for (const s of ['L', 'R']) {
@@ -62,7 +65,7 @@ export class SkierView {
     shape.lineTo(-l + r, w); shape.absarc(-l + r, 0, w, Math.PI / 2, Math.PI * 1.5, false);
     const skiGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.025, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.008, bevelSegments: 2 });
     skiGeo.rotateX(-Math.PI / 2);
-    const skiMesh = new THREE.Mesh(skiGeo, new THREE.MeshStandardMaterial({ color: '#f2c230', roughness: 0.35 }));
+    const skiMesh = new THREE.Mesh(skiGeo, this.skiMat = new THREE.MeshStandardMaterial({ color: '#f2c230', roughness: 0.35 }));
     skiMesh.castShadow = shadows; this.ski.add(skiMesh);
     const bindMat = new THREE.MeshStandardMaterial({ color: '#202020', roughness: 0.6 });
     const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.13), bindMat); b1.position.set(SKI.frontBindingOffset, 0.08, 0); this.ski.add(b1);

@@ -10,8 +10,9 @@ export class EnvironmentView {
   constructor(scene: THREE.Scene, shadows: boolean) {
     scene.background = new THREE.Color('#cfe3ee');
     scene.fog = new THREE.Fog('#cfe3ee', 90, 520);
-    const hemi = new THREE.HemisphereLight('#dfefff', '#2d4a3a', 0.9);
+    const hemi = this.hemi = new THREE.HemisphereLight('#dfefff', '#2d4a3a', 0.9);
     scene.add(hemi);
+    this.scene = scene;
     this.sun = new THREE.DirectionalLight('#fff4e0', 2.0);
     this.sun.position.set(30, 60, 40);
     if (shadows) {
@@ -23,10 +24,11 @@ export class EnvironmentView {
     scene.add(this.sun); scene.add(this.sun.target);
 
     const skyGeo = new THREE.SphereGeometry(700, 24, 12);
-    this.sky = new THREE.Mesh(skyGeo, new THREE.ShaderMaterial({
+    this.sky = new THREE.Mesh(skyGeo, this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { uTop: { value: new THREE.Color('#548fd1') }, uBot: { value: new THREE.Color('#cfe3ee') } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'varying vec3 vP; void main(){ float h = clamp(vP.y,0.0,1.0); vec3 c = mix(vec3(0.81,0.89,0.93), vec3(0.33,0.56,0.82), pow(h,0.6)); gl_FragColor = vec4(c,1.0); }',
+      fragmentShader: 'uniform vec3 uTop, uBot; varying vec3 vP; void main(){ float h = clamp(vP.y,0.0,1.0); gl_FragColor = vec4(mix(uBot, uTop, pow(h,0.6)),1.0); }',
     }));
     scene.add(this.sky);
 
@@ -60,6 +62,21 @@ export class EnvironmentView {
   }
 
   private dir = 1;
+  private hemi!: THREE.HemisphereLight;
+  private scene!: THREE.Scene;
+  lake: 'day' | 'evening' = 'day';
+  /** two lakes: bright day, and a warm low-sun evening */
+  setLake(l: 'day' | 'evening') {
+    this.lake = l;
+    const ev = l === 'evening';
+    const fogC = ev ? '#e8b48a' : '#cfe3ee';
+    (this.scene.background as THREE.Color).set(fogC);
+    (this.scene.fog as THREE.Fog).color.set(fogC);
+    this.sun.color.set(ev ? '#ffb070' : '#fff4e0'); this.sun.intensity = ev ? 1.6 : 2.0;
+    this.hemi.color.set(ev ? '#ffd3b0' : '#dfefff'); this.hemi.intensity = ev ? 0.7 : 0.9;
+    this.skyMat.uniforms.uTop.value.set(ev ? '#6b5a9e' : '#548fd1'); this.skyMat.uniforms.uBot.value.set(ev ? '#f3b07c' : '#cfe3ee');
+  }
+  private skyMat!: THREE.ShaderMaterial;
   /** pass 2 runs the other way down the lake: the sun is on the other side */
   setDirection(d: 1 | -1) { this.dir = d; }
 

@@ -35,7 +35,7 @@
     #comp { position: fixed; left: 50%; top: calc(var(--sa-t) + 8px); transform: translateX(-50%); z-index: 3; background: var(--panel); border-radius: 10px; padding: 5px 12px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; text-align: center; }
     #comp:empty { display: none; }
     #comp b { font-size: 22px; color: var(--accent); }
-    #overlay { position: fixed; inset: 0; z-index: 9; background: rgba(6,18,26,.82); display: none; align-items: flex-start; justify-content: center; overflow-y: auto; padding: calc(var(--sa-t) + 10px) calc(var(--sa-r) + 14px) calc(var(--sa-b) + 80px) calc(var(--sa-l) + 14px); touch-action: pan-y; }
+    #overlay { position: fixed; inset: 0; z-index: 12; background: rgba(6,18,26,.82); display: none; align-items: flex-start; justify-content: center; overflow-y: auto; padding: calc(var(--sa-t) + 10px) calc(var(--sa-r) + 14px) calc(var(--sa-b) + 80px) calc(var(--sa-l) + 14px); touch-action: pan-y; }
     #overlay .card { width: min(720px, 100%); margin: auto 0; }
     #overlay h2 { margin: 0 0 4px; font-size: 22px; } #overlay h2 b { color: var(--accent); }
     #overlay table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; }
@@ -58,6 +58,9 @@
     #restart { position: fixed; left: 50%; top: 48%; transform: translate(-50%,-50%); z-index: 4; font-size: 18px; padding: 14px 26px; display: none; }
     #debug { position: fixed; left: calc(var(--sa-l) + 10px); top: calc(var(--sa-t) + 70px); z-index: 3; font: 11px/1.35 ui-monospace, monospace; background: rgba(0,0,0,.6); padding: 6px 8px; border-radius: 8px; white-space: pre; display: none; pointer-events: none; }
     #menu { position: fixed; inset: 0; z-index: 10; background: radial-gradient(ellipse at 30% 20%, rgba(18,60,82,.88), rgba(6,18,26,.95)); display: flex; align-items: flex-start; justify-content: center; padding: calc(var(--sa-t) + 10px) calc(var(--sa-r) + 14px) calc(var(--sa-b) + 10px) calc(var(--sa-l) + 14px); overflow-y: auto; touch-action: pan-y; }
+    #menu .nav { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 6px; }
+    #menu .nav button { background: rgba(255,255,255,.1); color: var(--ink); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 8px 12px; min-height: 40px; font-size: 13px; }
+    #replay-tag { position: fixed; left: 50%; bottom: calc(var(--sa-b) + 10px); transform: translateX(-50%); z-index: 5; background: #e0262a; color: #fff; font-weight: 800; padding: 4px 12px; border-radius: 8px; display: none; }
     #menu .card { width: min(760px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; margin: auto 0; padding-bottom: 70px; }
     #menu h1 { grid-column: 1/-1; margin: 0; font-size: clamp(20px, 4vw, 30px); letter-spacing: .02em; }
     #menu h1 small { display: block; font-size: 12px; font-weight: 500; opacity: .7; letter-spacing: 0; margin-top: 2px; }
@@ -84,7 +87,7 @@
   </div>
   <div id="hud">
     <div class="chip"><b id="spd">0</b> km/h<div id="tension"><i></i></div><span id="tn" style="font-size:11px;opacity:.75">rope 0 N</span></div>
-    <div id="topbtns"><button class="ui-btn" id="btn-toe">Toe</button><button class="ui-btn" id="btn-cam">Cam</button><button class="ui-btn" id="btn-dbg">Dbg</button><button class="ui-btn" id="btn-menu">Menu</button></div>
+    <div id="topbtns"><button class="ui-btn" id="btn-slow" style="display:none">0.5×</button><button class="ui-btn" id="btn-replay" style="display:none">Replay</button><button class="ui-btn" id="btn-toe">Toe</button><button class="ui-btn" id="btn-cam">Cam</button><button class="ui-btn" id="btn-dbg">Dbg</button><button class="ui-btn" id="btn-menu">Menu</button></div>
   </div>
   <div id="state"></div>
   <div id="trick"></div>
@@ -93,6 +96,7 @@
   <div id="tlog"></div>
   <button class="ui-btn" id="restart">Restart ↻</button>
   <div id="debug"></div>
+  <div id="replay-tag">REPLAY 0.5× — tap to skip</div>
   <div id="menu"><div class="card" id="menu-card"></div></div>
   <div id="rotate"><div>Turn your phone sideways<br><small>(landscape)</small></div></div>
   <script type="module" src="/src/main.ts"></script>

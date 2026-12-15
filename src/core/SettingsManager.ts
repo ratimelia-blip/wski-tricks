@@ -9,7 +9,8 @@ export interface Settings {
   quality: Quality;
   sensitivity: number; joystickRadius: number; leftHanded: boolean; haptics: boolean;
   debug: boolean;
-  mode: 'free' | 'competition';
+  mode: 'free' | 'competition' | 'training';
+  sound: boolean; music: boolean; lake: 'day' | 'evening'; vest: string; ski: string; tutorialSeen: boolean;
   bestScore: number;
 }
 
@@ -17,7 +18,7 @@ const KEY = 'wski-tricks.settings.v1';
 export const DEFAULT_SETTINGS: Settings = {
   speedKmh: 29, ropeLength: ROPE.defaultLength, wakeScale: 1,
   difficulty: 'normal', camera: 'skier', cameraDistance: 1, quality: 'medium',
-  sensitivity: 1, joystickRadius: 64, leftHanded: false, haptics: true, debug: false, mode: 'free', bestScore: 0,
+  sensitivity: 1, joystickRadius: 64, leftHanded: false, haptics: true, debug: false, mode: 'free', bestScore: 0, sound: true, music: true, lake: 'day', vest: '#d43a2f', ski: '#f2c230', tutorialSeen: false,
 };
 
 export function loadSettings(): Settings {
