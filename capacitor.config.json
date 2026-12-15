@@ -1,0 +1,6 @@
+{
+  "appId": "ge.ratimelia.wskitricks",
+  "appName": "Waterski Tricks",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#0c2433" }
+}

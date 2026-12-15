@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+import { BALANCE, SKI } from './config';
+import { loadSettings, saveSettings } from './core/SettingsManager';
+import { Simulation } from './sim/Simulation';
+import { WaterView } from './render/WaterView';
+import { BoatView } from './render/BoatView';
+import { SkierView } from './render/SkierView';
+import { RopeView } from './render/RopeView';
+import { SprayView } from './render/SprayView';
+import { EnvironmentView } from './render/EnvironmentView';
+import { CameraController, CAMERA_MODES } from './render/CameraController';
+import { MobileInputController } from './input/MobileInputController';
+import { UIManager } from './ui/UIManager';
+import { NEUTRAL_INPUT } from './core/types';
+import { App } from '@capacitor/app';
+
+const settings = loadSettings();
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('gl') as HTMLCanvasElement;
+
+const QUALITY = {
+  low: { pr: 1, seg: [100, 64], shadows: false, aa: false },
+  medium: { pr: 1.5, seg: [160, 100], shadows: false, aa: true },
+  high: { pr: 2, seg: [220, 140], shadows: true, aa: true },
+} as const;
+
+let renderer: THREE.WebGLRenderer;
+let scene: THREE.Scene;
+let sim: Simulation;
+let water: WaterView, boatView: BoatView, skierView: SkierView, ropeView: RopeView, spray: SprayView, env: EnvironmentView;
+const camera = new CameraController(innerWidth / innerHeight);
+let running = false;
+let paused = true;
+
+function buildWorld() {
+  const q = QUALITY[settings.quality];
+  if (scene) scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => x.dispose()); });
+  renderer?.dispose();
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: q.aa, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.pr));
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.shadowMap.enabled = q.shadows;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  scene = new THREE.Scene();
+  env = new EnvironmentView(scene, q.shadows);
+  water = new WaterView(scene, q.seg[0], q.seg[1]);
+  boatView = new BoatView(scene);
+  skierView = new SkierView(scene, q.shadows);
+  ropeView = new RopeView(scene);
+  spray = new SprayView(scene, settings.quality === 'low' ? 350 : 700);
+  spray.setScale(innerHeight);
+}
+
+function newSim() {
+  sim = new Simulation({ speedKmh: settings.speedKmh, ropeLength: settings.ropeLength, wakeScale: settings.wakeScale });
+  sim.skier.balanceMargin = settings.difficulty === 'pro' ? BALANCE.proMargin : BALANCE.assistedMargin;
+  camera.mode = settings.camera; camera.distanceScale = settings.cameraDistance; camera.snap();
+  const pyl = sim.boat.pylon();
+  ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle));
+  lastEvents = 0;
+}
+
+const input = new MobileInputController($('controls'), $('stick'), $('knob'), $('pop'), {
+  sensitivity: settings.sensitivity, joystickRadius: settings.joystickRadius, leftHanded: settings.leftHanded, haptics: settings.haptics,
+});
+input.onPopPress = () => input.vibrate(8);
+
+const ui = new UIManager(settings, () => start(), () => {
+  saveSettings(settings);
+  Object.assign(input.settings, { sensitivity: settings.sensitivity, leftHanded: settings.leftHanded, haptics: settings.haptics });
+  input.applyLayout();
+});
+
+let builtQuality = '';
+function start() {
+  saveSettings(settings);
+  if (builtQuality !== settings.quality) { buildWorld(); builtQuality = settings.quality; }
+  newSim();
+  ui.showMenu(false);
+  paused = false;
+  try { (screen.orientation as any)?.lock?.('landscape').catch(() => {}); } catch { /* not supported */ }
+  if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+}
+
+$('btn-menu').addEventListener('click', () => { paused = true; ui.showMenu(true); });
+$('btn-cam').addEventListener('click', () => {
+  const i = CAMERA_MODES.indexOf(camera.mode);
+  camera.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]; settings.camera = camera.mode; saveSettings(settings); camera.snap();
+  $('btn-cam').textContent = 'Cam';
+});
+$('btn-dbg').style.display = settings.debug ? '' : 'none';
+$('btn-dbg').addEventListener('click', () => { settings.debug = !settings.debug; saveSettings(settings); });
+$('restart').addEventListener('click', () => { sim.restart(); camera.snap(); const pyl = sim.boat.pylon(); ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle)); lastEvents = 0; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) paused = true; else if ($('menu').style.display === 'none') { paused = false; last = performance.now(); } });
+addEventListener('resize', () => {
+  if (!renderer) return;
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.cam.aspect = innerWidth / innerHeight;
+  // keep horizontal framing on narrow/tall aspect ratios
+  camera.cam.fov = innerWidth / innerHeight < 1.6 ? 68 : 60;
+  camera.cam.updateProjectionMatrix();
+  spray.setScale(innerHeight);
+});
+
+let last = 0;
+let lastEvents = 0;
+const fps = { t: 0, n: 0, v: 0 };
+const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
+
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  fps.t += dt; fps.n++; if (fps.t > 0.5) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; }
+  if (paused) return;
+
+  sim.advance(dt, sim.skier.fallen ? NEUTRAL_INPUT : input.state);
+  if (sim.skier.fallen && sim.skier.fallTimer > 3.5) $('restart').style.display = 'block';
+
+  const s = sim.skier;
+  // events → haptics / spray bursts
+  const ev = sim.skier.events;
+  for (; lastEvents < ev.length; lastEvents++) {
+    const e = ev[lastEvents];
+    if (e === 'land') { input.vibrate(20); ui.noteLanding(sim.time); burst(14, 2.2); }
+    else if (e === 'pop') input.vibrate(12);
+    else if (e.startsWith('fall')) { input.vibrate(80); burst(30, 3); }
+  }
+  if (ev.length > 400) { ev.splice(0, 300); lastEvents = Math.max(0, lastEvents - 300); }
+
+  const boatPos = new THREE.Vector3(sim.boat.x, 0, sim.boat.z);
+  boatView.update(sim.boat.x, sim.boat.z, sim.boat.pitch, sim.time);
+  const grad = sim.wake.gradient(s.pos[0], s.pos[2]);
+  skierView.update(s, sim.handle, sim.rope.dir, s.fallen, grad);
+
+  const pyl = v3(sim.boat.pylon());
+  const handleWorld = s.fallen ? null : skierView.handle.position.clone();
+  const r = ropeView.update(dt, pyl, handleWorld, sim.rope.length, (x, z) => sim.wake.height(x, z), new THREE.Vector3(sim.boat.speed, 0, 0));
+  if (s.fallen) skierView.setHandleFree(r.freeEnd, r.freeDir);
+
+  // spray from the ski: rate from simulated speed / slip / edge
+  if (!s.airborne && !s.fallen && s.spray > 0.05) {
+    const n = Math.min(6, Math.floor(s.spray * 5 * (settings.quality === 'low' ? 0.5 : 1) + Math.random()));
+    const fx = Math.cos(s.yaw), fz = Math.sin(s.yaw);
+    const tail = SKI.length * 0.45;
+    for (let i = 0; i < n; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const out = 0.6 + Math.random() * 1.2 + Math.abs(s.vel[2]) * 0.15;
+      spray.emit(s.pos[0] - fx * tail, s.pos[1] + 0.03, s.pos[2] - fz * tail + side * 0.1,
+        s.vel[0] * 0.35 + (Math.random() - 0.5), 1.2 + Math.random() * 1.6 * s.spray, s.vel[2] * 0.5 + side * out * 0.7, 0.5 + Math.random() * 0.4, 0.07 + Math.random() * 0.06);
+    }
+  }
+  // boat spray at the transom corners
+  for (let i = 0; i < 2; i++) {
+    const side = i ? 1 : -1;
+    spray.emit(sim.boat.x - 3.0, 0.15, sim.boat.z + side * 0.9, sim.boat.speed * 0.7, 0.8 + Math.random(), side * (0.8 + Math.random()), 0.4, 0.12);
+  }
+  spray.update(dt);
+
+  const skierPos = v3(s.pos);
+  camera.update(dt, skierPos, boatPos, s.airborne);
+  water.update(sim.time, sim.wake, camera.cam.position.x + 30, camera.cam.position.z * 0.5);
+  env.update(skierPos);
+  renderer.render(scene, camera.cam);
+  ui.hud(sim, settings.debug);
+  if (settings.debug) $('debug').textContent += `\nfps ${fps.v.toFixed(0)}  draw calls ${renderer.info.render.calls}`;
+
+  function burst(n: number, up: number) {
+    for (let i = 0; i < n; i++) spray.emit(s.pos[0], s.surfaceH + 0.05, s.pos[2], s.vel[0] * 0.3 + (Math.random() - 0.5) * 2, up * (0.5 + Math.random()), s.vel[2] * 0.3 + (Math.random() - 0.5) * 3, 0.7, 0.12);
+  }
+}
+
+// expose for automated tests (headless browser): read-only snapshot + scripted input hook
+(window as any).__wski = { get sim() { return sim; }, input, settings, start, get fps() { return fps.v; } };
+
+ui.showMenu(true);
+
+// Android back button: open the pause menu instead of exiting; exit only from the menu.
+App.addListener('backButton', () => {
+  if ($('menu').style.display === 'none') { paused = true; ui.showMenu(true); } else App.exitApp();
+}).catch(() => { /* running in a browser */ });
