@@ -1,4 +1,4 @@
-import { BALANCE, FLIP, GRAVITY, POP, ROPE, SKI, SKIER } from '../config';
+import { BALANCE, FLIP, GRAVITY, POP, ROPE, SKI, SKIER, TOE } from '../config';
 import { V3, clamp, wrap } from '../core/vec';
 import { FallReason, SkierInput } from '../core/types';
 import { skiHydro, carveFactor } from './SkiController';
@@ -57,11 +57,17 @@ export class SkierPhysics {
   private holdRel: number | null = null;
   /** rad: how far beyond the supported lean the skier will go (difficulty). */
   balanceMargin = BALANCE.assistedMargin;
+  /** 'hand' = handle in the hands; 'toe' = rope's toe strap on the free (rear) foot — a different
+   *  load path: the rope pulls low (at the foot), the skier balances on ONE leg (9.21i, Part 8). */
+  hold: 'hand' | 'toe' = 'hand';
+  toeTransition = 0; // s left while the free foot goes into the strap (unstable, hands letting go)
+  get toe() { return this.hold === 'toe'; }
   events: string[] = [];
 
   reset(x: number, z: number, speed: number, yaw = 0) {
     this.pos = [x, 0, z]; // y snapped to the surface on the first step
     this.vel = [speed, 0, 0];
+    this.hold = 'hand'; this.toeTransition = 0;
     this.yaw = yaw; this.yawRate = 0; this.relYaw = 0; this.flipAngle = 0; this.flipRate = 0; this.maxFlipAbs = 0; this.windRot = 0; this.windFlip = 0; this.gBal = GRAVITY; this.loadAvg = GRAVITY; this.gEff = GRAVITY;
     this.roll = 0; this.rollRate = 0;
     this.pitch = 0.33; this.pitchRate = 0; this.rollEqSeen = 0; this.pitchEqSeen = 0.33;
@@ -77,6 +83,21 @@ export class SkierPhysics {
    * behind the back when skiing backward (hands follow the body, the rope follows the hands).
    */
   handlePos(ropeDir: V3): V3 {
+    if (this.toe) {
+      const hx = ropeDir[0], hz = ropeDir[2];
+      const n = Math.hypot(hx, hz) || 1;
+      const reach = TOE.footReach * (1 - 0.3 * this.crouch);
+      const toeP: V3 = [this.pos[0] + (hx / n) * reach, this.pos[1] + TOE.strapHeight * (1 - 0.3 * this.crouch), this.pos[2] + (hz / n) * reach];
+      if (this.toeTransition <= 0) return toeP;
+      // foot going into the strap: the attachment moves smoothly from the hands to the foot
+      const a = 1 - this.toeTransition / TOE.transitionTime, sm = a * a * (3 - 2 * a);
+      const handP = this.handHandlePos(ropeDir);
+      return [handP[0] + (toeP[0] - handP[0]) * sm, handP[1] + (toeP[1] - handP[1]) * sm, handP[2] + (toeP[2] - handP[2]) * sm];
+    }
+    return this.handHandlePos(ropeDir);
+  }
+
+  private handHandlePos(ropeDir: V3): V3 {
     // The hands keep the handle close to the hips on the boat side in every orientation (the arms pass it
     // around the body); only lean and crouch move it. Keeping the reach smooth avoids fake rope jerks.
     const c = this.facingRope(ropeDir);
@@ -95,17 +116,25 @@ export class SkierPhysics {
     return (Math.cos(this.yaw) * ropeDir[0] + Math.sin(this.yaw) * ropeDir[2]) / n;
   }
 
+  /** Put the free foot into the toe strap. Only from a steady skiing position. */
+  startToeHold(): boolean {
+    if (this.hold === 'toe' || this.airborne || this.fallen || Math.abs(this.yawRate) > 1 || Math.abs(this.relYaw) > 0.4) return false;
+    this.hold = 'toe'; this.toeTransition = TOE.transitionTime; this.events.push('toe-on');
+    return true;
+  }
+
   private doPop(strength: number) {
     // Pop strength depends on how hard the skier was loaded into the water over the last ~0.25 s
     // (edging up the wake face compresses the legs); popping while unweighted is weak.
     const loadFactor = clamp(this.loadAvg / GRAVITY, 0.5, 1.5);
-    this.vel[1] += POP.maxDv * this.crouch * loadFactor * strength;
+    this.vel[1] += POP.maxDv * this.crouch * loadFactor * strength * (this.toe ? TOE.popFactor : 1);
     this.events.push('pop');
     this.popCount++;
     // the wound-up hips/shoulders release the spin / somersault together with the pop
     if (Math.abs(this.windRot) > 0.05) { this.yawRate += this.windRot * SKI.spinImpulse; this.spinFree = 0.35; this.events.push('spin'); }
     // a somersault needs a real set against the wake: a half-hearted crouch cannot start one
-    if (Math.abs(this.windFlip) > 0.05) {
+    if (Math.abs(this.windFlip) > 0.05 && this.toe) this.events.push('flip-toe-impossible');
+    else if (Math.abs(this.windFlip) > 0.05) {
       if (this.crouch >= FLIP.minCrouch) { this.flipRate = Math.sign(this.windFlip) * FLIP.impulse; this.events.push(this.windFlip > 0 ? 'flip-front' : 'flip-back'); }
       else this.events.push('flip-weak');
     }
@@ -174,9 +203,14 @@ export class SkierPhysics {
 
       // ---- balance: equilibrium lean where water reaction passes through CoM ----
       const N = m * Math.max(2, this.gBal);
-      this.rollEq = Math.atan2(hyd.fs, N);
+      // Rope applied at height hR above the ski: with the handle (≈ CoM height) the rope needs no lean;
+      // on the toe strap (low) part of the rope pull must be balanced by the lean too.
+      const hC = SKIER.comHeight, hR = this.toe ? TOE.strapHeight : hC;
+      const rf = ropeForce[0] * fx + ropeForce[2] * fz, rs = ropeForce[0] * sx + ropeForce[2] * sz;
+      const k = (hC - hR) / hC;
+      this.rollEq = Math.atan2(hyd.fs + rs * k, N);
       // Rope pulls at the hands (≈CoM height) forward; ski drag resists at the feet → lean back.
-      this.pitchEq = Math.atan2(-hyd.ff, N);
+      this.pitchEq = Math.atan2(-(hyd.ff + rf * k), N);
 
       // skier perceives the equilibrium with a reaction lag
       const a = Math.min(1, dt / BALANCE.reactionTime);
@@ -195,7 +229,9 @@ export class SkierPhysics {
       const plane = carveFactor(uf, us);
       const assist = 1 - (1 - BALANCE.rollAssist) * plane;
       let rollCmd = this.rollEqSeen * assist + pRoll;
-      rollCmd = clamp(rollCmd, this.rollEqSeen - this.balanceMargin, this.rollEqSeen + this.balanceMargin);
+      const oneLeg = this.toe ? TOE.balanceFactor * (this.toeTransition > 0 ? 0.6 : 1) : 1;
+      const margin = this.balanceMargin * oneLeg;
+      rollCmd = clamp(rollCmd, this.rollEqSeen - margin, this.rollEqSeen + margin);
       rollCmd = clamp(rollCmd, -BALANCE.maxRoll, BALANCE.maxRoll);
       const pitchCmd = this.pitchEqSeen + pPitch;
       const h = SKIER.comHeight;
@@ -203,7 +239,7 @@ export class SkierPhysics {
       // Reflexes can move the body TOWARD the force equilibrium quickly (recovering), but can only
       // hold a small lean AWAY from it (over-leaning) — so imbalance is recoverable if caught early.
       const lim = (ctl: number, toEq: number, hold: number) => {
-        const m = Math.sign(ctl) === Math.sign(toEq) ? BALANCE.maxRecoverAcc : hold;
+        const m = (Math.sign(ctl) === Math.sign(toEq) ? BALANCE.maxRecoverAcc : hold) * oneLeg;
         return clamp(ctl, -m, m);
       };
       const rollCtl = lim(BALANCE.rollKp * (rollCmd - this.roll) - BALANCE.rollKd * this.rollRate, this.rollEq - this.roll, BALANCE.maxRollAcc);
@@ -236,7 +272,7 @@ export class SkierPhysics {
       if (Math.abs(rot) > 0.05) {
         // muscle force–velocity: twisting torque fades as the spin approaches what legs can drive
         const along = Math.sign(rot) === Math.sign(this.yawRate) ? Math.abs(this.yawRate) / SKI.maxSpin : 0;
-        tq += rot * SKI.rotTorque * Math.max(0, 1 - along);
+        tq += rot * SKI.rotTorque * (this.toe ? TOE.rotFactor : 1) * Math.max(0, 1 - along);
         this.holdRel = null;
       }
       else if (offTrack >= SKI.trackWindow) {
@@ -255,7 +291,7 @@ export class SkierPhysics {
       if (tension > 0 && (offTrack >= SKI.trackWindow || Math.abs(rot) > 0.05)) {
         // (inside the tracking window the legs absorb this; it matters mid-rotation)
         const ropeYaw = Math.atan2(ropeForce[2], ropeForce[0]);
-        tq -= SKI.ropeYawArm * tension * Math.sin(2 * wrap(this.yaw - ropeYaw));
+        tq -= (this.toe ? TOE.ropeYawArm : SKI.ropeYawArm) * tension * Math.sin(2 * wrap(this.yaw - ropeYaw));
       }
       if (this.spinFree <= 0) tq -= SKI.yawHydroDamp * this.yawRate * Math.min(1.5, speedH / 8);
       this.yawRate += (tq / SKIER.inertiaYaw) * dt;
@@ -314,8 +350,10 @@ export class SkierPhysics {
     this.prevLoad = input.load;
 
     // ---- grip limit ----
-    if (tension > ROPE.gripLimitN * m * GRAVITY) { this.gripT += dt; if (this.gripT > ROPE.gripLimitTime) this.fall('handle-pulled-away'); }
+    const limit = this.toe ? TOE.strapLimitN : ROPE.gripLimitN;
+    if (tension > limit * m * GRAVITY) { this.gripT += dt; if (this.gripT > ROPE.gripLimitTime) this.fall(this.toe ? 'toe-strap-pulled-off' : 'handle-pulled-away'); }
     else this.gripT = 0;
+    if (this.toeTransition > 0) this.toeTransition = Math.max(0, this.toeTransition - dt);
 
     // ---- fall checks from balance ----
     if (!this.airborne && !this.fallen) {
@@ -364,6 +402,7 @@ export class SkierPhysics {
         this.lastFlipAngle = this.flipAngle; this.lastMaxFlip = this.maxFlipAbs;
         const flipOff = Math.abs(wrap(this.flipAngle));
         this.flipAngle = 0; this.flipRate = 0; this.maxFlipAbs = 0;
+        if (this.toe && impact > TOE.footTouchImpact) this.events.push('toe-foot-touch');
         if (flipOff > FLIP.landTol) this.fall('landed-mid-flip');
         else if (misAlign > POP.landingMaxMisalign) this.fall('bad-landing-orientation');
         else if (impact > POP.landingImpactFall * absorb) this.fall('hard-landing');

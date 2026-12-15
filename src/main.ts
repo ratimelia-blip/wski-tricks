@@ -135,6 +135,11 @@ $('btn-cam').addEventListener('click', () => {
   camera.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length]; settings.camera = camera.mode; saveSettings(settings); camera.snap();
   $('btn-cam').textContent = 'Cam';
 });
+$('btn-toe').addEventListener('click', () => {
+  if (!sim || sim.skier.fallen) return;
+  if (sim.skier.toe) { sim.skier.fall('released'); return; }
+  if (!sim.skier.startToeHold()) ui.toast('Ski straight and steady (facing forward) to put your foot in the toe strap');
+});
 $('btn-dbg').style.display = settings.debug ? '' : 'none';
 $('btn-dbg').addEventListener('click', () => { settings.debug = !settings.debug; saveSettings(settings); });
 $('restart').addEventListener('click', () => { sim.restart(); ui.clearTricks(); demoBot = null; camera.snap(); const pyl = sim.boat.pylon(); ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle)); lastEvents = 0; });
@@ -218,6 +223,7 @@ function frame(now: number) {
   ui.hud(sim, settings.debug);
   if (comp) { $('restart').style.display = 'none'; course.bob(sim.time); }
   ui.compHud(comp, sim);
+  $('btn-toe').textContent = sim.skier.toe ? 'Release' : 'Toe';
   if (settings.debug) $('debug').textContent += `\nfps ${fps.v.toFixed(0)}  draw calls ${renderer.info.render.calls}`;
 
   function burst(n: number, up: number) {

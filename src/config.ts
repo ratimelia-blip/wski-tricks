@@ -106,6 +106,19 @@ export const POP = {
   landingMaxMisalign: 0.6, // rad from fore/aft travel alignment
 };
 
+/** Toe-hold (Part 8). GAME-calibrated values; the rulebook gives none. */
+export const TOE = {
+  strapHeight: 0.45, // m: towing foot (in the strap) height above the ski
+  footReach: 0.55, // m: towing foot extended toward the boat
+  transitionTime: 1.2, // s to get the free foot into the strap
+  balanceFactor: 0.65, // one-leg stance: less balance authority and margin
+  rotFactor: 0.8, // only the standing leg twists the ski
+  ropeYawArm: 0.18, // m: the extended towing leg is a longer lever for the rope
+  popFactor: 0.8, // one-leg pop
+  strapLimitN: 2.0, // × body weight the strap/foot can hold
+  footTouchImpact: 3.6, // m/s landing impact at which the strap foot comes down onto the ski (9.21i proxy)
+};
+
 export const FLIP = {
   impulse: 12, // rad/s somersault rate from a full wind-up at the pop (GAME-calibrated: 360° needs ~0.4 s air)
   minCrouch: 0.4, // crouch needed at the pop to start a somersault

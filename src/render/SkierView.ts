@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SKI } from '../config';
+import { SKI, TOE } from '../config';
 import type { SkierPhysics } from '../sim/SkierPhysics';
 import type { V3 } from '../core/vec';
 
@@ -150,7 +150,12 @@ export class SkierView {
     const kneePole = fwd.clone().multiplyScalar(1).add(UP.clone().multiplyScalar(0.2));
     // front foot is the one nearer the tip: assign left leg → front binding (regular stance)
     const legF = this.ik(hipL, footF, SEG.thigh, SEG.shin, kneePole);
-    const legR = this.ik(hipR, footR, SEG.thigh, SEG.shin, kneePole.clone().addScaledVector(right, 0.4));
+    // toe-hold: the rear foot leaves its toe plate and goes into the rope's strap (blending in while
+    // the skier gets into it); the standing leg carries everything
+    const H0 = new THREE.Vector3(handle[0], handle[1], handle[2]);
+    const toeBlend = s.toe ? 1 - s.toeTransition / TOE.transitionTime : 0;
+    const footRT = footR.clone().lerp(H0, toeBlend);
+    const legR = this.ik(hipR, footRT, SEG.thigh, SEG.shin, kneePole.clone().addScaledVector(right, 0.4));
     this.place(this.limbs.thighL, hipL, legF.mid); this.place(this.limbs.shinL, legF.mid, legF.end); this.joints.kneeL.position.copy(legF.mid);
     this.place(this.limbs.thighR, hipR, legR.mid); this.place(this.limbs.shinR, legR.mid, legR.end); this.joints.kneeR.position.copy(legR.mid);
 
@@ -160,7 +165,11 @@ export class SkierView {
     const H = new THREE.Vector3(handle[0], handle[1], handle[2]);
     const shL = chest.clone().addScaledVector(right, -0.2).addScaledVector(chestLean, -0.04);
     const shR = chest.clone().addScaledVector(right, 0.2).addScaledVector(chestLean, -0.04);
-    if (!released) {
+    if (s.toe && toeBlend > 0.5) {
+      // hands free: arms out for balance on one leg
+      this.handleL.copy(shL).addScaledVector(right, -0.5).addScaledVector(UP, -0.15).addScaledVector(fwd, 0.1);
+      this.handleR.copy(shR).addScaledVector(right, 0.5).addScaledVector(UP, -0.15).addScaledVector(fwd, 0.1);
+    } else if (!released) {
       this.handleL.copy(H).addScaledVector(barAxis, -0.09);
       this.handleR.copy(H).addScaledVector(barAxis, 0.09);
       // keep the hand that is on the skier's left side on the left end of the bar

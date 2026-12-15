@@ -34,6 +34,8 @@ export interface TrickAttempt {
   flipDeg: number; // somersault at landing (+ = forward along the travel direction)
   maxFlipDeg: number; feetAboveHead: boolean;
   category: 'surface' | 'wake' | 'flip' | null;
+  hold: 'hand' | 'toe';
+  toeTouch?: boolean;
   quiet?: boolean; // not shown to the player (plain wake jump)
   minTension: number; maxTension: number;
   code: string | null;
@@ -133,7 +135,7 @@ export class TrickRecognitionEngine {
         this.current = {
           id: this.nextId++, startTime: t, endTime: t, completeTime: t, landTime: null, startFacing: this.facing, endFacing: null,
           rotationDeg: 0, maxOffsetDeg: 0, peakYawRateDeg: 0, stoppedSideways: false, stopSide: 0,
-          airborne: false, maxAir: 0, takeoffOffsetDeg: null, crossedCrest: false, flipDeg: 0, maxFlipDeg: 0, feetAboveHead: false, category: null,
+          airborne: false, maxAir: 0, takeoffOffsetDeg: null, crossedCrest: false, flipDeg: 0, maxFlipDeg: 0, feetAboveHead: false, category: null, hold: s.hold,
           minTension: sim.rope.tension, maxTension: sim.rope.tension,
           code: null, direction: null, reverse: false, credited: null, reasons: [], value: null, log: [],
         };
@@ -149,6 +151,8 @@ export class TrickRecognitionEngine {
     c.rotationDeg = offsetDeg;
     c.maxOffsetDeg = Math.max(c.maxOffsetDeg, Math.abs(offsetDeg));
     c.peakYawRateDeg = Math.max(c.peakYawRateDeg, Math.abs(rateDeg));
+    if (s.hold !== c.hold && !c.reasons.includes('changed hold during the trick')) c.reasons.push('changed hold during the trick');
+    if (s.events.length && s.events[s.events.length - 1] === 'toe-foot-touch' && !c.toeTouch) { c.toeTouch = true; c.log.push(`${t.toFixed(2)} strap foot touched the ski`); }
     c.minTension = Math.min(c.minTension, sim.rope.tension); c.maxTension = Math.max(c.maxTension, sim.rope.tension);
     if (s.popCount !== this.lastPop) { this.lastPop = s.popCount; if (c.takeoffOffsetDeg === null) { c.takeoffOffsetDeg = offsetDeg; c.log.push(`${t.toFixed(2)} pop, rotation already ${offsetDeg.toFixed(0)}°`); } }
     if (!s.airborne) this.crossTrack(sim, true);
@@ -215,10 +219,24 @@ export class TrickRecognitionEngine {
     this.finishLabel(c);
   }
 
+  /** Toe-hold versions of the hand codes (9.22). null = not in the chart. */
+  static TOE_CODE: Record<string, string | null> = {
+    S: 'TS', B: 'TB', F: 'TF', O: 'TO', BB: 'TBB', '5B': 'T5B', '5F': 'T5F', '7F': 'T7F', '7B': null,
+    WB: 'TWB', WF: 'TWF', WO: 'TWO', WBB: 'TWBB', W5B: 'TW5B', W5F: 'TW5F', W7F: 'TW7F', W7B: 'TW7B', W9B: null, W9F: null,
+  };
+
   private finishLabel(c: TrickAttempt) {
+    if (c.reasons.includes('changed hold during the trick')) { c.credited = false; c.code = null; return; }
+    if (c.hold === 'toe' && c.code) {
+      if (c.category === 'flip') { c.reasons.push('flips are not done on the toe-hold'); c.credited = false; return; }
+      const tc = TrickRecognitionEngine.TOE_CODE[c.code];
+      if (!tc) { c.reasons.push(`${c.code} has no toe-hold version in 9.22`); c.code = null; c.credited = false; return; }
+      c.code = tc;
+      if (c.toeTouch) { c.reasons.push('strap foot touched the ski (9.21i)'); c.credited = false; return; }
+    }
     // reverse: same trick, opposite direction, immediately following (any 180 allowed in between) — 9.21h
     // (tentative label only — the official sequence scoring is Milestone 4)
-    const is180 = (code: string | null) => ['B', 'F', 'WB', 'WF'].includes(code ?? '');
+    const is180 = (code: string | null) => ['B', 'F', 'WB', 'WF', 'TB', 'TF', 'TWB', 'TWF'].includes(code ?? '');
     const prev = [...this.attempts].reverse().find((a) => a.credited !== false && a.code && (is180(c.code) || !is180(a.code)));
     if (prev && prev.code === c.code && prev.direction !== c.direction && !prev.reverse) c.reverse = true;
     const def = findTrick(c.code!, this.version);

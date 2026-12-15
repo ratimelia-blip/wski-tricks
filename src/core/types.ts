@@ -17,7 +17,9 @@ export type FallReason =
   | 'handle-pulled-away'
   | 'hard-landing'
   | 'bad-landing-orientation'
-  | 'landed-mid-flip';
+  | 'landed-mid-flip'
+  | 'toe-strap-pulled-off'
+  | 'released';
 
 export const FALL_TEXT: Record<FallReason, string> = {
   'none': '',
@@ -29,4 +31,6 @@ export const FALL_TEXT: Record<FallReason, string> = {
   'hard-landing': 'Landing impact too hard',
   'bad-landing-orientation': 'Landed with the ski sideways to travel',
   'landed-mid-flip': 'Landed before the flip was complete',
+  'toe-strap-pulled-off': 'Toe strap pulled off the foot — rope load too high',
+  'released': 'Released the rope',
 };
