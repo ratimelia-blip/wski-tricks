@@ -41,6 +41,7 @@ export class SkierPhysics {
   loadAvg = GRAVITY;
   gBal = GRAVITY;
   private absorbHeld = false;
+  private takeoffPitch = 0.3;
   private windRot = 0;
   private loadFromWater = false;
   private landedThisStep = false;
@@ -355,7 +356,9 @@ export class SkierPhysics {
       // In the air the skier can only change posture (ski vs. body), relaxing toward the commanded
       // lean and a landing stance; there is no water reaction to balance against.
       const rollCmd = input.steer * BALANCE.playerLeanRange * 0.5;
-      const pitchCmd = 0.2 + input.lean * BALANCE.playerPitchRange * 0.5;
+      // keep the lean-back stance from the takeoff (a skier does not stand up in the air): the body
+      // relaxes only slowly toward a neutral 0.2 rad, and the stick can add or remove a little
+      const pitchCmd = Math.max(0.2, this.takeoffPitch - 0.15 * this.airTime) + input.lean * BALANCE.playerPitchRange * 0.5;
       this.rollRate += (BALANCE.rollKp * 0.5 * (rollCmd - this.roll) - BALANCE.rollKd * this.rollRate) * dt;
       this.pitchRate += (BALANCE.pitchKp * 0.5 * (pitchCmd - this.pitch) - BALANCE.pitchKd * this.pitchRate) * dt;
       this.roll += this.rollRate * dt; this.pitch += this.pitchRate * dt;
@@ -429,7 +432,7 @@ export class SkierPhysics {
         else if (misAlign > POP.landingMaxMisalign) this.fall('bad-landing-orientation');
         else if (impact > POP.landingImpactFall * absorb) this.fall('hard-landing');
         // landing jolt to the pitch balance
-        this.pitchRate -= (impact * 0.4) / (1 + this.crouch);
+        this.pitchRate -= (impact * 0.15) / (1 + this.crouch); // knees take most of it
       }
       this.pos[1] = hNew;
       this.vel[1] = surfRate;
@@ -437,7 +440,7 @@ export class SkierPhysics {
     } else {
       // Separation must exceed a small gap before the ski counts as airborne (skimming hysteresis),
       // otherwise tiny surface ripples would chatter between takeoff and landing.
-      if (!this.airborne && yBallistic - hNew > 0.02) { this.airborne = true; this.airTime = 0; this.takeoffCount++; this.events.push('takeoff'); }
+      if (!this.airborne && yBallistic - hNew > 0.02) { this.airborne = true; this.airTime = 0; this.takeoffCount++; this.events.push('takeoff'); this.takeoffPitch = this.pitch; }
       this.pos[1] = yBallistic;
       this.vel[1] = vyBallistic;
       this.gEff = this.airborne ? 0 : GRAVITY * 0.5;

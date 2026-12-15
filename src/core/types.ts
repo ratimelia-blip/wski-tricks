@@ -25,12 +25,12 @@ export type FallReason =
 
 export const FALL_TEXT: Record<FallReason, string> = {
   'none': '',
-  'fell-forward': 'Fell forward — not enough lean back against the rope',
+  'fell-forward': 'Fell forward — the rope pulled you over. Tip: pull the stick DOWN (lean back) when the rope comes tight after a wake crossing',
   'fell-backward': 'Fell backward — leaned back too far',
   'lost-balance-sideways': 'Lost balance sideways — lean did not match the ski forces',
   'caught-edge': 'Caught an edge — ski slid sideways with the edge digging in',
   'handle-pulled-away': 'Handle pulled from hands — rope load too high',
-  'hard-landing': 'Landing impact too hard',
+  'hard-landing': 'Landing too hard. Tip: let the stick go (flat ski) as you reach the wake, and hold the pad in the air to bend your knees for the landing',
   'bad-landing-orientation': 'Landed with the ski sideways to travel',
   'landed-mid-flip': 'Landed before the flip was complete',
   'toe-strap-pulled-off': 'Toe strap pulled off the foot — rope load too high',

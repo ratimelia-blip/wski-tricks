@@ -100,7 +100,7 @@ export const POP = {
   loadTime: 0.35, // s to reach full crouch
   maxDv: 1.35, // m/s vertical from full leg extension against a loaded surface
   minLoadForPop: 0.15,
-  landingImpactFall: 5.2, // m/s vertical impact beyond which landing fails (absorbed partly by knees)
+  landingImpactFall: 6.0, // m/s closing speed the legs can absorb (×1.6 with a held crouch); crossing into the far wake face at speed adds to it
   lateWindow: 0.12, // s after the ski leaves the water in which a release still pops (weaker)
   landingSpinKeep: 0.25, // fraction of yaw spin kept when the ski lands
   landingMaxMisalign: 0.6, // rad from fore/aft travel alignment
