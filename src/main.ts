@@ -132,6 +132,8 @@ function frame(now: number) {
     const e = ev[lastEvents];
     if (e === 'land') { input.vibrate(20); ui.noteLanding(sim.time); burst(14, 2.2); }
     else if (e === 'pop') input.vibrate(12);
+    else if (e === 'pop-late') ui.toast('Late pop — you released after the wake lifted you (weaker)');
+    else if (e === 'flip-weak') ui.toast('No flip: not loaded enough — hold the pad longer on the wake before releasing');
     else if (e.startsWith('fall')) { input.vibrate(80); burst(30, 3); }
   }
   if (ev.length > 400) { ev.splice(0, 300); lastEvents = Math.max(0, lastEvents - 300); }

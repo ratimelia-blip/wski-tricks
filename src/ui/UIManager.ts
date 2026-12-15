@@ -67,7 +67,7 @@ export class UIManager {
     if (t.fallen) st = `FALL — ${FALL_TEXT[t.fallReason]}`;
     else if (t.airborne) st = `AIR ${t.airTime.toFixed(2)} s`;
     else if (sim.time - this.lastLanding < 1.2 && sim.skier.lastAirTime > 0.15) st = `Landed · air ${sim.skier.lastAirTime.toFixed(2)} s`;
-    $('state').textContent = st;
+    if (!$('state').dataset.toast) $('state').textContent = st;
     $('restart').style.display = t.fallen && sim.skier.fallTimer > 0.6 ? 'block' : 'none';
     const dbg = $('debug');
     dbg.style.display = debug ? 'block' : 'none';
@@ -109,6 +109,13 @@ export class UIManager {
     this.recent.unshift(a.credited ? `${name} ✓ ${a.value ?? ''}` : `${name} ✗`);
     this.recent = this.recent.slice(0, 5);
     $('tlog').innerHTML = this.recent.join('<br>');
+  }
+  private toastTimer = 0;
+  toast(msg: string) {
+    const el = $('state');
+    el.dataset.toast = msg; el.textContent = msg;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => { delete el.dataset.toast; }, 2200);
   }
   clearTricks() { this.recent = []; $('tlog').innerHTML = ''; $('trick').textContent = ''; }
 }

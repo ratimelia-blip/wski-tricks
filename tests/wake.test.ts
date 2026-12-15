@@ -85,6 +85,33 @@ describe('Flips (9.21g)', () => {
     expect(r.sim.skier.fallReason).toBe('landed-mid-flip');
   });
 
+  it('releasing a moment after the wake lifts the ski (late pop) still starts the flip', () => {
+    let released = false, loading = false;
+    const r = runBot(32, 1, { flip: -1, targetDeg: 360 }, (sim, inp, bot) => {
+      // keep holding through the crest and let go only after the ski is airborne
+      if (bot.phase === 'cut' && inp.load) loading = true;
+      if (bot.phase === 'cut' && loading) return { ...inp, load: true, flip: -1 };
+      if (bot.phase === 'done' && !released) {
+        if (sim.skier.airborne && sim.skier.airTime > 0.04) { released = true; return { ...inp, load: false, flip: 0 }; }
+        return { ...inp, load: true, flip: -1 };
+      }
+      return inp;
+    });
+    expect(r.sim.skier.events).toContain('pop-late');
+    expect(r.sim.skier.events).toContain('flip-back');
+  });
+
+  it('a press that starts in the air never pops', () => {
+    const sim = new Simulation({ speedKmh: 32, ropeLength: 13, wakeScale: 1 });
+    const bot = new WakeCutBot(1, 2.6, false, {});
+    let pressed = 0;
+    for (let i = 0; i < 120 * 25; i++) {
+      const inp = bot.input(sim);
+      if (sim.skier.airborne) { pressed++; sim.step({ ...inp, load: pressed < 20, flip: -1 }); } else sim.step({ ...inp, load: false });
+    }
+    expect(sim.skier.events).not.toContain('flip-back');
+  });
+
   it('a weak set (little crouch) cannot start a flip', () => {
     const sim = new Simulation({ speedKmh: 32, ropeLength: 13, wakeScale: 1 });
     for (let i = 0; i < 240; i++) sim.step({ steer: 0, lean: 0.3, load: false });

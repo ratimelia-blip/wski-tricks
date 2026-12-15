@@ -66,7 +66,7 @@ export class MobileInputController {
       clearTimeout(this.loadTimer);
       this.loadTimer = window.setTimeout(() => {
         if (this.popId === e.pointerId && this.popMode === 'undecided') { this.popMode = 'load'; this.state.load = true; this.onPopPress?.(); }
-      }, 120);
+      }, 90);
       return;
     }
     if (this.stickId !== null) return;
@@ -81,7 +81,10 @@ export class MobileInputController {
     if (e.pointerId === this.popId) {
       e.preventDefault();
       const dx = e.clientX - this.popStart.x, dy = e.clientY - this.popStart.y;
-      if (this.popMode === 'undecided' && Math.abs(dx) > 14) this.popMode = 'turn';
+      if (this.popMode === 'undecided' && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx)) {
+        // a vertical drag can only mean a flip: start loading at once
+        clearTimeout(this.loadTimer); this.popMode = 'load+turn'; this.state.load = true; this.onPopPress?.();
+      } else if (this.popMode === 'undecided' && Math.abs(dx) > 14) this.popMode = 'turn';
       else if (this.popMode === 'load' && (Math.abs(dx) > 14 || Math.abs(dy) > 18)) this.popMode = 'load+turn';
       if (this.popMode === 'turn') {
         // surface turn: continuous twisting effort

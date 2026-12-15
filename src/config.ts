@@ -101,6 +101,7 @@ export const POP = {
   maxDv: 1.35, // m/s vertical from full leg extension against a loaded surface
   minLoadForPop: 0.15,
   landingImpactFall: 5.2, // m/s vertical impact beyond which landing fails (absorbed partly by knees)
+  lateWindow: 0.12, // s after the ski leaves the water in which a release still pops (weaker)
   landingSpinKeep: 0.25, // fraction of yaw spin kept when the ski lands
   landingMaxMisalign: 0.6, // rad from fore/aft travel alignment
 };

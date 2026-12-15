@@ -42,6 +42,8 @@ export class SkierPhysics {
   gBal = GRAVITY;
   private absorbHeld = false;
   private windRot = 0;
+  private loadFromWater = false;
+  private landedThisStep = false;
   private windFlip = 0;
   /** somersault angle in the air (+ = forward: head toward the facing direction) */
   flipAngle = 0; flipRate = 0; maxFlipAbs = 0;
@@ -91,6 +93,24 @@ export class SkierPhysics {
   facingRope(ropeDir: V3) {
     const n = Math.hypot(ropeDir[0], ropeDir[2]) || 1;
     return (Math.cos(this.yaw) * ropeDir[0] + Math.sin(this.yaw) * ropeDir[2]) / n;
+  }
+
+  private doPop(strength: number) {
+    // Pop strength depends on how hard the skier was loaded into the water over the last ~0.25 s
+    // (edging up the wake face compresses the legs); popping while unweighted is weak.
+    const loadFactor = clamp(this.loadAvg / GRAVITY, 0.5, 1.5);
+    this.vel[1] += POP.maxDv * this.crouch * loadFactor * strength;
+    this.events.push('pop');
+    this.popCount++;
+    // the wound-up hips/shoulders release the spin / somersault together with the pop
+    if (Math.abs(this.windRot) > 0.05) { this.yawRate += this.windRot * SKI.spinImpulse; this.spinFree = 0.35; this.events.push('spin'); }
+    // a somersault needs a real set against the wake: a half-hearted crouch cannot start one
+    if (Math.abs(this.windFlip) > 0.05) {
+      if (this.crouch >= FLIP.minCrouch) { this.flipRate = Math.sign(this.windFlip) * FLIP.impulse; this.events.push(this.windFlip > 0 ? 'flip-front' : 'flip-back'); }
+      else this.events.push('flip-weak');
+    }
+    this.windRot = 0; this.windFlip = 0;
+    this.crouch *= 0.3;
   }
 
   /**
@@ -211,6 +231,7 @@ export class SkierPhysics {
       // wake, is exactly a pre-turn).
       if (input.load) { this.windRot = input.rotate ?? 0; this.windFlip = input.flip ?? 0; }
       else if (!this.prevLoad) { this.windRot = 0; this.windFlip = 0; }
+      this.loadFromWater = input.load;
       const rot = input.load ? 0 : input.rotate ?? 0;
       if (Math.abs(rot) > 0.05) {
         // muscle force–velocity: twisting torque fades as the spin approaches what legs can drive
@@ -248,23 +269,16 @@ export class SkierPhysics {
         this.fall('caught-edge');
       }
       // ---- pop on release ----
-      if (this.prevLoad && !input.load && this.crouch > POP.minLoadForPop && !this.absorbHeld) {
-        // Pop strength depends on how hard the skier was loaded into the water over the last ~0.25 s
-        // (edging up the wake face compresses the legs); popping while unweighted is weak.
-        const loadFactor = clamp(this.loadAvg / GRAVITY, 0.5, 1.5);
-        this.vel[1] += POP.maxDv * this.crouch * loadFactor;
-        this.events.push('pop');
-        // the wound-up hips/shoulders release the spin / somersault together with the pop
-        this.popCount++;
-        if (Math.abs(this.windRot) > 0.05) { this.yawRate += this.windRot * SKI.spinImpulse; this.spinFree = 0.35; this.events.push('spin'); }
-        // a somersault needs a real set against the wake: a half-hearted crouch cannot start one
-        if (Math.abs(this.windFlip) > 0.05 && this.crouch >= FLIP.minCrouch) { this.flipRate = Math.sign(this.windFlip) * FLIP.impulse; this.events.push(this.windFlip > 0 ? 'flip-front' : 'flip-back'); }
-        this.windRot = 0; this.windFlip = 0;
-        this.crouch *= 0.3;
-      }
+      if (this.prevLoad && !input.load && this.crouch > POP.minLoadForPop && !this.absorbHeld) this.doPop(1);
     } else {
       this.spray = 0;
       this.airTime += dt;
+      // Late pop: the wake often lifts the ski a moment before the player lets go. Within a short
+      // window the legs are still pushing off the last water contact, with fading strength.
+      if (this.prevLoad && !input.load && !this.absorbHeld && this.airTime < POP.lateWindow && this.crouch > POP.minLoadForPop) {
+        this.doPop(1 - 0.5 * (this.airTime / POP.lateWindow));
+        this.events.push('pop-late');
+      }
       // No contact → no balance reaction; body keeps its lean and momentum (small air damping).
       // Angular momentum is conserved in the air except for what the skier can pull from a taut rope
       // through the handle — a weak effect compared with rotation started on the water.
@@ -291,8 +305,12 @@ export class SkierPhysics {
       this.rollEqSeen = this.roll; this.pitchEqSeen = this.pitch;
     }
     // a crouch held through a landing is used to absorb it, not as a new pop when released
-    if (this.airborne && input.load) this.absorbHeld = true;
-    if (!input.load) this.absorbHeld = false;
+    // A press that STARTS in the air is a tuck/absorb, never a pop. A load carried off the water stays a
+    // pending pop for POP.lateWindow, then becomes a tuck/absorb as well.
+    if (this.airborne && input.load && (!this.prevLoad || !this.loadFromWater || this.airTime >= POP.lateWindow)) this.absorbHeld = true;
+    if (this.airborne && input.load && this.loadFromWater) { this.windRot = input.rotate ?? this.windRot; this.windFlip = input.flip ?? this.windFlip; }
+    if (!this.airborne && this.landedThisStep && input.load) this.absorbHeld = true;
+    if (!input.load) { this.absorbHeld = false; this.loadFromWater = false; }
     this.prevLoad = input.load;
 
     // ---- grip limit ----
@@ -322,6 +340,7 @@ export class SkierPhysics {
     const surfRate = (hNew - hPrev) / dt;
     this.surfaceH = hNew; this.surfaceRate = surfRate;
     const yBallistic = this.pos[1] + vyBallistic * dt;
+    this.landedThisStep = false;
     if (this.firstStep) { this.firstStep = false; this.pos[1] = hNew; this.vel[1] = 0; return; }
 
     this.loadAvg += (this.gEff - this.loadAvg) * Math.min(1, dt / 0.25);
@@ -339,6 +358,7 @@ export class SkierPhysics {
         const absorb = 1 + 0.6 * this.crouch;
         // somersault must be finished: feet back under the body
         this.spinFree = 0;
+        this.landedThisStep = true;
         // the ski slapping onto the water stops most of the remaining spin
         this.yawRate *= POP.landingSpinKeep;
         this.lastFlipAngle = this.flipAngle; this.lastMaxFlip = this.maxFlipAbs;
