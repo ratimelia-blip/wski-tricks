@@ -70,6 +70,21 @@ no credit while fallen, single recording). Browser touch play-test: B, F, O cred
 you); side slides by touch are hard to stop at 90° (fast drags overshoot — the playtest once slid across the
 wake and fell); toe-hold, wake tricks, official sequence scoring still to come; reverse label is tentative.
 
+## Milestone 3 + flips report
+**Implemented**: wind-up while loading (sideways drag in 180° steps; up = front flip, down = back flip) released
+with the pop; free spin until landing, ski slap stops leftover spin; tuck (hold) / open (release) in the air
+changes rotation speed — the skier spots the landing; somersault physics + landing check (must land feet under);
+weak set cannot start a flip. Recognition: wake turns WB…W9F and BFL/FFL; must be airborne across a crest
+(9.21d); rotation already done at the pop = pre-turn → 0 (9.21b); one full somersault with feet above head
+(9.21g); twisting flips rejected as "not implemented". In-page demo driver `__wski.demo()` for QA.
+
+**Tested**: 73 automated tests (WB/WO/W5B/W7F at 26 and 32 km/h both directions, chart values, pre-turn,
+270° spin, flat-water pop, BFL/FFL at 26–34 km/h, incomplete flip, weak set). In-browser: BFL, FFL, W5B
+credited via the demo driver; pad gestures verified with real touch events.
+
+**Limits**: stepovers, ski-line, toe-hold and twisting flips not yet; 6-flip limit and reverse/sequence rules
+belong to official scoring (next); difficulty calibration needs an expert's feel; no real-phone test yet.
+
 ## Rulebook anomalies found (IWWF 2026, 9.22)
 See `RULEBOOK_ANOMALIES` in `src/rules/trickDatabase.ts` (duplicate TWB row, missing #51/#64, unnumbered
 W9F/WL7B, BFLLB described but not charted, substitution c lists #48, etc.).

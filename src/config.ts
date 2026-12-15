@@ -69,6 +69,7 @@ export const SKI = {
   rotTorque: 110, // N·m the skier can twist the ski with on the water (≈180° in ~0.45 s at speed)
   maxHoldTorque: 320, // N·m legs can use to stop/hold a sideways ski
   catchEdge: 0.18, // rad of edge INTO a side-slip of > 2.2 m/s that digs in and throws the skier
+  spinImpulse: 16.5, // rad/s of yaw spin per unit wind-up released at the pop (wind-up 0.36≈180°, 0.72≈360°, 1.08≈540°, 1.44≈720° at ~0.45 s air)
   maxSpin: 9, // rad/s the legs can drive a surface rotation at
   trackWindow: 1.13, // rad (65°): tracking reflex only acts this close to forward/backward
   ropeYawArm: 0.05, // m effective lever of the rope on body yaw (handle at the hips)
@@ -100,7 +101,15 @@ export const POP = {
   maxDv: 1.35, // m/s vertical from full leg extension against a loaded surface
   minLoadForPop: 0.15,
   landingImpactFall: 5.2, // m/s vertical impact beyond which landing fails (absorbed partly by knees)
+  landingSpinKeep: 0.25, // fraction of yaw spin kept when the ski lands
   landingMaxMisalign: 0.6, // rad from fore/aft travel alignment
+};
+
+export const FLIP = {
+  impulse: 12, // rad/s somersault rate from a full wind-up at the pop (GAME-calibrated: 360° needs ~0.4 s air)
+  minCrouch: 0.4, // crouch needed at the pop to start a somersault
+  tuckFactor: 1.3, // holding the load pad in the air = tucked = faster spin/somersault (open = slower)
+  landTol: 0.7, // rad: landing further than this from upright (feet under) = fall
 };
 
 export const WAKE = {

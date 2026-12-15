@@ -177,6 +177,16 @@ export class SkierView {
 
     this.handle.position.copy(H);
     this.handle.quaternion.setFromUnitVectors(UP, barAxis);
+
+    // somersault: rotate the whole athlete + ski + handle about the hips around the lateral axis
+    const fa = s.airborne ? s.flipAngle : 0;
+    if (fa !== 0) {
+      const q = new THREE.Quaternion().setFromAxisAngle(right, -fa); // + = head toward the facing direction
+      const pivot = hip.clone();
+      const apply = (o: THREE.Object3D) => { o.position.sub(pivot).applyQuaternion(q).add(pivot); o.quaternion.premultiply(q); };
+      for (const c of this.group.children) apply(c);
+      apply(this.ski); apply(this.handle);
+    }
   }
 
   /** Where the rope's free end (handle) is drawn when released. */

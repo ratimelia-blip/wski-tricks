@@ -5,17 +5,23 @@ import type { SkierInput } from '../core/types';
  *  LEFT half  — floating joystick: X = lean/edge left-right, Y = pull down to lean back (load the rope).
  *  RIGHT side — big LOAD/POP pad: hold = crouch & load, release = extend (pop).
  * RIGHT pad sideways drag — rotate (quick drag = turn only; hold first then drag = load + turn).
- * Keyboard fallback (desktop testing): ←/→ or A/D, ↑/↓ or W/S, Space = load/pop, Q/E = rotate.
+ * HOLD then drag sideways = wake-spin wind-up in 180° steps; HOLD then drag up/down = front/back flip.
+ * Keyboard: ←/→ or A/D, ↑/↓ or W/S, Space = load/pop, Q/E = turn (with Space: spin wind-up, 1–4 = 180…720),
+ * R/F with Space = front/back flip.
  * Edge dead-zones keep touches that start within `edgeGuard` px of the screen edge from counting.
  */
 export interface ControlSettings { sensitivity: number; joystickRadius: number; leftHanded: boolean; haptics: boolean }
 
 export class MobileInputController {
-  state: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0 };
-  private popStart = { x: 0, t: 0 };
+  state: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0, flip: 0 };
+  private popStart = { x: 0, y: 0, t: 0 };
+  /** wind-up label shown on the pad while loading (e.g. 360 ⟳, BACK FLIP) */
+  windLabel = '';
+  private keyLevel = 1;
   private popMode: 'undecided' | 'load' | 'turn' | 'load+turn' = 'undecided';
   private loadTimer = 0;
   rotateRadius = 55; // px of horizontal drag for full rotation effort
+  spinStepPx = 20; // px per 180° of wake-spin wind-up
   private stickId: number | null = null;
   private popId: number | null = null;
   private origin = { x: 0, y: 0 };
@@ -54,7 +60,7 @@ export class MobileInputController {
       // Right pad: a quick sideways drag = TURN (no crouch). Holding still first = LOAD;
       // dragging after loading = LOAD + TURN (wake tricks: release pops and keeps the turn).
       this.popId = e.pointerId;
-      this.popStart = { x: e.clientX, t: performance.now() };
+      this.popStart = { x: e.clientX, y: e.clientY, t: performance.now() };
       this.popMode = 'undecided';
       this.popEl.classList.add('active');
       clearTimeout(this.loadTimer);
@@ -74,13 +80,26 @@ export class MobileInputController {
   private move = (e: PointerEvent) => {
     if (e.pointerId === this.popId) {
       e.preventDefault();
-      const dx = e.clientX - this.popStart.x;
+      const dx = e.clientX - this.popStart.x, dy = e.clientY - this.popStart.y;
       if (this.popMode === 'undecided' && Math.abs(dx) > 14) this.popMode = 'turn';
-      else if (this.popMode === 'load' && Math.abs(dx) > 14) this.popMode = 'load+turn';
-      if (this.popMode === 'turn' || this.popMode === 'load+turn') {
+      else if (this.popMode === 'load' && (Math.abs(dx) > 14 || Math.abs(dy) > 18)) this.popMode = 'load+turn';
+      if (this.popMode === 'turn') {
+        // surface turn: continuous twisting effort
         const r = Math.max(-1, Math.min(1, (dx - Math.sign(dx) * 14) / this.rotateRadius));
-        this.state.rotate = r;
+        this.state.rotate = r; this.state.flip = 0;
         this.popEl.style.setProperty('--rot', `${r * 40}deg`);
+      } else if (this.popMode === 'load+turn') {
+        // wake wind-up released with the pop: sideways = spin in 180° steps, up/down = front/back flip
+        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 18) {
+          this.state.flip = dy < 0 ? 1 : -1; this.state.rotate = 0;
+          this.windLabel = dy < 0 ? 'FRONT FLIP' : 'BACK FLIP';
+        } else {
+          const level = Math.max(0, Math.min(4, Math.ceil((Math.abs(dx) - 14) / this.spinStepPx)));
+          this.state.rotate = Math.sign(dx) * level * 0.36; this.state.flip = 0;
+          this.windLabel = level ? `${level * 180}° ${dx > 0 ? '⟳' : '⟲'}` : '';
+        }
+        this.popEl.style.setProperty('--rot', '0deg');
+        this.popEl.dataset.wind = this.windLabel;
       }
       return;
     }
@@ -102,7 +121,8 @@ export class MobileInputController {
       this.stickEl.classList.remove('active');
     }
     if (e.pointerId === this.popId) {
-      this.popId = null; this.state.load = false; this.state.rotate = 0;
+      this.popId = null; this.state.load = false; this.state.rotate = 0; this.state.flip = 0;
+      this.windLabel = ''; this.popEl.dataset.wind = '';
       clearTimeout(this.loadTimer);
       this.popEl.classList.remove('active');
       this.popEl.style.setProperty('--rot', '0deg');
@@ -117,7 +137,11 @@ export class MobileInputController {
     this.state.lean = (k.has('ArrowDown') || k.has('KeyS') ? 1 : 0) - (k.has('ArrowUp') || k.has('KeyW') ? 1 : 0);
     if (this.popId === null) {
       this.state.load = k.has('Space');
-      this.state.rotate = (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+      for (const n of [1, 2, 3, 4]) if (k.has('Digit' + n)) this.keyLevel = n;
+      const dir = (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+      // with Space held (loading) Q/E is a wake-spin wind-up of 1–4 × 180° (keys 1–4); otherwise a surface turn
+      this.state.rotate = this.state.load ? dir * this.keyLevel * 0.36 : dir;
+      this.state.flip = this.state.load ? (k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0) : 0;
     }
   }
 

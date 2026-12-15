@@ -3,9 +3,10 @@ export interface SkierInput {
   steer: number; // -1..1  lean/edge left-right (left joystick X)
   lean: number; // -1..1  +1 = lean back / load the rope, -1 = forward (left joystick Y)
   load: boolean; // pop button held = crouch/load; release = extend (pop)
+  flip?: number; // -1..1 somersault wind-up while loading: + = front flip, - = back flip (right pad vertical drag)
   rotate?: number; // -1..1 body/ski rotation (right pad drag). + = clockwise seen from above (toward the right)
 }
-export const NEUTRAL_INPUT: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0 };
+export const NEUTRAL_INPUT: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0, flip: 0 };
 
 export type FallReason =
   | 'none'
@@ -15,7 +16,8 @@ export type FallReason =
   | 'caught-edge'
   | 'handle-pulled-away'
   | 'hard-landing'
-  | 'bad-landing-orientation';
+  | 'bad-landing-orientation'
+  | 'landed-mid-flip';
 
 export const FALL_TEXT: Record<FallReason, string> = {
   'none': '',
@@ -26,4 +28,5 @@ export const FALL_TEXT: Record<FallReason, string> = {
   'handle-pulled-away': 'Handle pulled from hands — rope load too high',
   'hard-landing': 'Landing impact too hard',
   'bad-landing-orientation': 'Landed with the ski sideways to travel',
+  'landed-mid-flip': 'Landed before the flip was complete',
 };

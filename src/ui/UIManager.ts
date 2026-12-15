@@ -37,7 +37,7 @@ export class UIManager {
     const s = this.settings;
     const c = $('menu-card'); c.innerHTML = '';
     const h = document.createElement('h1');
-    h.innerHTML = 'Waterski Tricks <small>Milestone 2 · skiing + surface tricks (practice) — wake tricks & official scoring in later milestones</small>';
+    h.innerHTML = 'Waterski Tricks <small>Skiing, surface tricks, wake spins and flips (practice) — official pass scoring and toe-hold come next</small>';
     c.appendChild(h);
     // hidden developer mode: tap the title 5 times
     let taps = 0; h.onclick = () => { if (++taps >= 5) { taps = 0; s.debug = !s.debug; this.onChange(); document.getElementById('btn-dbg')!.style.display = s.debug ? '' : 'none'; } };
@@ -54,7 +54,7 @@ export class UIManager {
     const go = document.createElement('button'); go.id = 'go'; go.textContent = 'SKI ▶'; go.onclick = () => this.onStart();
     c.appendChild(go);
     const n = document.createElement('div'); n.className = 'note';
-    n.innerHTML = 'How to ski: drag the left stick sideways to lean and edge the ski; pull it down to lean back against the rope. Cut toward the wake, HOLD the right pad while you edge up the wake to load, and RELEASE at the top to pop. Over-lean, hit the wake badly or land sideways and you fall.<br>Surface tricks: quick sideways DRAG on the right pad rotates the ski (180, 360, 540, 720); let go to stop. Side slide = turn 90°, let go (stop), drag back. Keep the ski flat (stick centred) while turning or you catch an edge.<br>Rulebook: IWWF World Waterski Rules 2026 — trick values effective 1 Nov 2026 loaded (scoring not active yet).';
+    n.innerHTML = 'How to ski: drag the left stick sideways to lean and edge the ski; pull it down to lean back against the rope. Cut toward the wake, HOLD the right pad while you edge up the wake to load, and RELEASE at the top to pop. Over-lean, hit the wake badly or land sideways and you fall.<br>Surface tricks: quick sideways DRAG on the right pad rotates the ski (180, 360, 540, 720); let go to stop. Side slide = turn 90°, let go (stop), drag back. Keep the ski flat (stick centred) while turning or you catch an edge.<br><br>Wake tricks: cut hard at the wake, HOLD the pad to load, and while holding drag sideways (one step = 180°, up to 720°) or up = front flip / down = back flip. RELEASE at the top of the wake: the spin or flip starts with the pop. Turning before the pop is a pre-turn (0 points). In the air, hold the pad to tuck (spin faster), let go to open (slower) and land facing forward or backward.<br>Keyboard: ←/→ lean, ↓ lean back, Space hold/release = load/pop, Q/E = turn (with Space held: spin wind-up; keys 1–4 = 180…720), R/F with Space = front/back flip. A mouse can drag the stick and pad too.<br>Rulebook: IWWF World Waterski Rules 2026 — trick values effective 1 Nov 2026 loaded (scoring not active yet).';
     c.appendChild(n);
   }
 

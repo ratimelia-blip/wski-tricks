@@ -67,6 +67,14 @@ export class Simulation {
     return n;
   }
 
+  /** Like advance(), but asks for a fresh input every physics step (scripted drivers). */
+  advanceWith(elapsed: number, inputFn: () => SkierInput): number {
+    this.acc = Math.min(this.acc + elapsed, DT * 10);
+    let n = 0;
+    while (this.acc >= DT) { this.step(inputFn()); this.acc -= DT; n++; }
+    return n;
+  }
+
   step(input: SkierInput = NEUTRAL_INPUT) {
     this.time += DT;
     this.boat.step(DT);

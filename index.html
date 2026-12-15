@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0c2433" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Waterski Tricks</title>
+  <meta name="claude:search" content="A 3D waterski tricks simulator: a skier is towed behind a tournament boat on a lake and the player leans, cuts, jumps the wake and spins surface tricks with touch or keyboard controls. Tricks are recognised from the measured rotation and valued from the IWWF trick chart. Sports simulation game, like a water-ski or wakeboard game.">
   <link rel="icon" href="data:," />
   <style>
     :root { --sa-l: env(safe-area-inset-left, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-t: env(safe-area-inset-top, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --ink: #f4f8fb; --accent: #f2c230; --panel: rgba(8, 22, 32, 0.72); }
@@ -17,9 +18,10 @@
     #stick.active { display: block; }
     #knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.55); transform: translate(-50%,-50%); }
     #stick-hint { position: fixed; left: calc(var(--sa-l) + 7vw); bottom: calc(var(--sa-b) + 9vh); width: 118px; height: 118px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.25); display: grid; place-items: center; font-size: 12px; opacity: .8; pointer-events: none; text-align: center; line-height: 1.3; }
-    #pop { position: fixed; right: calc(var(--sa-r) + 6vw); bottom: calc(var(--sa-b) + 8vh); width: 112px; height: 112px; border-radius: 50%; background: rgba(242,194,48,.22); border: 3px solid rgba(242,194,48,.85); display: grid; place-items: center; font-weight: 800; letter-spacing: .06em; font-size: 15px; text-align: center; line-height: 1.15; }
+    #pop { position: fixed; right: calc(var(--sa-r) + 10vw); bottom: calc(var(--sa-b) + 8vh); width: 112px; height: 112px; border-radius: 50%; background: rgba(242,194,48,.22); border: 3px solid rgba(242,194,48,.85); display: grid; place-items: center; font-weight: 800; letter-spacing: .06em; font-size: 15px; text-align: center; line-height: 1.15; }
     #pop.left { right: auto; left: calc(var(--sa-l) + 6vw); }
     #pop.active { background: rgba(242,194,48,.6); transform: scale(.94); }
+    #pop[data-wind]:not([data-wind=''])::after { content: attr(data-wind); position: absolute; bottom: 118%; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--panel); padding: 4px 10px; border-radius: 8px; font-size: 14px; }
     #pop span { display: block; transform: rotate(var(--rot, 0deg)); transition: transform .05s; }
     #trick:not(:empty) { background: rgba(8,22,32,.6); border-radius: 10px; padding: 4px 12px; }
     #trick { position: fixed; top: calc(var(--sa-t) + 80px); left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 20px; text-shadow: 0 2px 4px #000c; z-index: 3; pointer-events: none; text-align: center; max-width: 70vw; }
@@ -49,7 +51,7 @@
     #go { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--sa-b) + 8px); width: min(420px, 70vw); z-index: 11; box-shadow: 0 6px 20px rgba(0,0,0,.4); background: var(--accent); color: #111; border: 0; border-radius: 12px; font-size: 18px; font-weight: 800; padding: 13px; min-height: 52px; }
     .note { grid-column: 1/-1; font-size: 11px; opacity: .6; line-height: 1.4; }
     #rotate { position: fixed; inset: 0; z-index: 20; background: #0c2433; display: none; align-items: center; justify-content: center; text-align: center; padding: 30px; font-size: 18px; }
-    @media (orientation: portrait) and (max-width: 900px) { #rotate { display: flex; } }
+    @media (orientation: portrait) and (max-width: 900px) and (pointer: coarse) { #rotate { display: flex; } }
     @media (max-height: 420px) { #pop { width: 96px; height: 96px; } #stick-hint { width: 100px; height: 100px; } }
   </style>
 </head>

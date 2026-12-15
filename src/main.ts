@@ -13,6 +13,7 @@ import { MobileInputController } from './input/MobileInputController';
 import { UIManager } from './ui/UIManager';
 import { NEUTRAL_INPUT } from './core/types';
 import { App } from '@capacitor/app';
+import { WakeCutBot, BotTrick } from './dev/WakeCutBot';
 
 const settings = loadSettings();
 const $ = (id: string) => document.getElementById(id)!;
@@ -93,7 +94,7 @@ $('btn-cam').addEventListener('click', () => {
 });
 $('btn-dbg').style.display = settings.debug ? '' : 'none';
 $('btn-dbg').addEventListener('click', () => { settings.debug = !settings.debug; saveSettings(settings); });
-$('restart').addEventListener('click', () => { sim.restart(); camera.snap(); const pyl = sim.boat.pylon(); ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle)); lastEvents = 0; });
+$('restart').addEventListener('click', () => { sim.restart(); ui.clearTricks(); demoBot = null; camera.snap(); const pyl = sim.boat.pylon(); ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle)); lastEvents = 0; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) paused = true; else if ($('menu').style.display === 'none') { paused = false; last = performance.now(); } });
 addEventListener('resize', () => {
   if (!renderer) return;
@@ -107,6 +108,8 @@ addEventListener('resize', () => {
 
 let last = 0;
 let lastEvents = 0;
+/** scripted demo/QA driver: produces the same inputs a player would (see dev/WakeCutBot) */
+let demoBot: WakeCutBot | null = null;
 const fps = { t: 0, n: 0, v: 0 };
 const v3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
@@ -117,7 +120,9 @@ function frame(now: number) {
   fps.t += dt; fps.n++; if (fps.t > 0.5) { fps.v = fps.n / fps.t; fps.t = 0; fps.n = 0; }
   if (paused) return;
 
-  sim.advance(dt, sim.skier.fallen ? NEUTRAL_INPUT : input.state);
+  if (demoBot && sim.skier.fallen) demoBot = null;
+  if (demoBot) { const n = sim.advanceWith(dt, () => demoBot!.input(sim)); void n; }
+  else sim.advance(dt, sim.skier.fallen ? NEUTRAL_INPUT : input.state);
   if (sim.skier.fallen && sim.skier.fallTimer > 3.5) $('restart').style.display = 'block';
 
   const s = sim.skier;
@@ -174,7 +179,7 @@ function frame(now: number) {
 }
 
 // expose for automated tests (headless browser): read-only snapshot + scripted input hook
-(window as any).__wski = { get sim() { return sim; }, input, settings, start, get fps() { return fps.v; } };
+(window as any).__wski = { get sim() { return sim; }, input, settings, start, get fps() { return fps.v; }, demo: (trick: BotTrick, side: 1 | -1 = 1) => { demoBot = new WakeCutBot(side, 2.6, true, trick); }, get demoPhase() { return demoBot?.phase ?? null; } };
 
 ui.showMenu(true);
 

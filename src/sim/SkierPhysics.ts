@@ -1,4 +1,4 @@
-import { BALANCE, GRAVITY, POP, ROPE, SKI, SKIER } from '../config';
+import { BALANCE, FLIP, GRAVITY, POP, ROPE, SKI, SKIER } from '../config';
 import { V3, clamp, wrap } from '../core/vec';
 import { FallReason, SkierInput } from '../core/types';
 import { skiHydro, carveFactor } from './SkiController';
@@ -41,6 +41,13 @@ export class SkierPhysics {
   loadAvg = GRAVITY;
   gBal = GRAVITY;
   private absorbHeld = false;
+  private windRot = 0;
+  private windFlip = 0;
+  /** somersault angle in the air (+ = forward: head toward the facing direction) */
+  flipAngle = 0; flipRate = 0; maxFlipAbs = 0;
+  lastFlipAngle = 0; lastMaxFlip = 0;
+  popCount = 0;
+  private spinFree = 0;
   /** Optional yaw command override for trick systems (Milestone 2+). */
   yawCommand: number | null = null;
   /** ski yaw relative to the direction of travel (0 = forward, ±π = backward) */
@@ -53,7 +60,7 @@ export class SkierPhysics {
   reset(x: number, z: number, speed: number, yaw = 0) {
     this.pos = [x, 0, z]; // y snapped to the surface on the first step
     this.vel = [speed, 0, 0];
-    this.yaw = yaw; this.yawRate = 0; this.relYaw = 0; this.gBal = GRAVITY; this.loadAvg = GRAVITY; this.gEff = GRAVITY;
+    this.yaw = yaw; this.yawRate = 0; this.relYaw = 0; this.flipAngle = 0; this.flipRate = 0; this.maxFlipAbs = 0; this.windRot = 0; this.windFlip = 0; this.gBal = GRAVITY; this.loadAvg = GRAVITY; this.gEff = GRAVITY;
     this.roll = 0; this.rollRate = 0;
     this.pitch = 0.33; this.pitchRate = 0; this.rollEqSeen = 0; this.pitchEqSeen = 0.33;
     this.crouch = 0; this.airborne = false; this.airTime = 0;
@@ -199,7 +206,12 @@ export class SkierPhysics {
       const track = backward ? velYaw + Math.PI : velYaw;
       const offTrack = Math.abs(wrap(this.yaw - track));
       let tq = 0;
-      const rot = input.rotate ?? 0;
+      // While LOADING, a turn or flip input is a wind-up released with the pop (pop and rotation
+      // together — 9.21d). Only a turn input WITHOUT load twists the ski on the water (which, before a
+      // wake, is exactly a pre-turn).
+      if (input.load) { this.windRot = input.rotate ?? 0; this.windFlip = input.flip ?? 0; }
+      else if (!this.prevLoad) { this.windRot = 0; this.windFlip = 0; }
+      const rot = input.load ? 0 : input.rotate ?? 0;
       if (Math.abs(rot) > 0.05) {
         // muscle force–velocity: twisting torque fades as the spin approaches what legs can drive
         const along = Math.sign(rot) === Math.sign(this.yawRate) ? Math.abs(this.yawRate) / SKI.maxSpin : 0;
@@ -211,6 +223,9 @@ export class SkierPhysics {
         // angle (a "stop", e.g. the 90° of a side slide) with limited torque — the rope can still win.
         if (this.holdRel === null) this.holdRel = rel;
         tq += clamp(SKI.yawKp * 1.5 * wrap(this.holdRel - rel) - SKI.yawKd * 2 * this.yawRate, -SKI.maxHoldTorque, SKI.maxHoldTorque);
+      } else if (this.spinFree > 0) {
+        // just popped with a released spin: the legs let it go until the ski is back on the water
+        this.spinFree -= dt;
       } else {
         this.holdRel = null;
         const yawCmd = this.yawCommand ?? track;
@@ -221,7 +236,7 @@ export class SkierPhysics {
         const ropeYaw = Math.atan2(ropeForce[2], ropeForce[0]);
         tq -= SKI.ropeYawArm * tension * Math.sin(2 * wrap(this.yaw - ropeYaw));
       }
-      tq -= SKI.yawHydroDamp * this.yawRate * Math.min(1.5, speedH / 8);
+      if (this.spinFree <= 0) tq -= SKI.yawHydroDamp * this.yawRate * Math.min(1.5, speedH / 8);
       this.yawRate += (tq / SKIER.inertiaYaw) * dt;
       this.yaw = wrap(this.yaw + this.yawRate * dt);
       // lean lives in the TRAVEL frame: re-project only by the ski's rotation relative to travel
@@ -239,6 +254,12 @@ export class SkierPhysics {
         const loadFactor = clamp(this.loadAvg / GRAVITY, 0.5, 1.5);
         this.vel[1] += POP.maxDv * this.crouch * loadFactor;
         this.events.push('pop');
+        // the wound-up hips/shoulders release the spin / somersault together with the pop
+        this.popCount++;
+        if (Math.abs(this.windRot) > 0.05) { this.yawRate += this.windRot * SKI.spinImpulse; this.spinFree = 0.35; this.events.push('spin'); }
+        // a somersault needs a real set against the wake: a half-hearted crouch cannot start one
+        if (Math.abs(this.windFlip) > 0.05 && this.crouch >= FLIP.minCrouch) { this.flipRate = Math.sign(this.windFlip) * FLIP.impulse; this.events.push(this.windFlip > 0 ? 'flip-front' : 'flip-back'); }
+        this.windRot = 0; this.windFlip = 0;
         this.crouch *= 0.3;
       }
     } else {
@@ -249,7 +270,14 @@ export class SkierPhysics {
       // through the handle — a weak effect compared with rotation started on the water.
       if (tension > 0 && Math.abs(input.rotate ?? 0) > 0.05) this.yawRate += ((input.rotate ?? 0) * SKI.rotTorque * SKI.airHandleFactor / SKIER.inertiaYaw) * dt;
       this.yawRate *= 1 - 0.05 * dt;
-      this.yaw = wrap(this.yaw + this.yawRate * dt);
+      // Holding the pad in the air = tucked (arms and knees in): smaller moment of inertia, faster
+      // rotation for the same angular momentum. Letting go = open = slower. This is how the skier
+      // "spots" the landing.
+      const tuck = input.load ? FLIP.tuckFactor : 1;
+      this.yaw = wrap(this.yaw + this.yawRate * tuck * dt);
+      // somersault: free rotation about the lateral axis (tucking speeds it up a little)
+      this.flipAngle += this.flipRate * tuck * dt;
+      this.maxFlipAbs = Math.max(this.maxFlipAbs, Math.abs(this.flipAngle));
       const vY = Math.atan2(this.vel[2], this.vel[0]);
       this.rotateLean(wrap(wrap(this.yaw - vY) - this.relYaw));
       this.relYaw = wrap(this.yaw - vY);
@@ -309,7 +337,15 @@ export class SkierPhysics {
         const mis = Math.abs(wrap(this.yaw - velYaw));
         const misAlign = Math.min(mis, Math.PI - mis);
         const absorb = 1 + 0.6 * this.crouch;
-        if (misAlign > POP.landingMaxMisalign) this.fall('bad-landing-orientation');
+        // somersault must be finished: feet back under the body
+        this.spinFree = 0;
+        // the ski slapping onto the water stops most of the remaining spin
+        this.yawRate *= POP.landingSpinKeep;
+        this.lastFlipAngle = this.flipAngle; this.lastMaxFlip = this.maxFlipAbs;
+        const flipOff = Math.abs(wrap(this.flipAngle));
+        this.flipAngle = 0; this.flipRate = 0; this.maxFlipAbs = 0;
+        if (flipOff > FLIP.landTol) this.fall('landed-mid-flip');
+        else if (misAlign > POP.landingMaxMisalign) this.fall('bad-landing-orientation');
         else if (impact > POP.landingImpactFall * absorb) this.fall('hard-landing');
         // landing jolt to the pitch balance
         this.pitchRate -= (impact * 0.4) / (1 + this.crouch);
