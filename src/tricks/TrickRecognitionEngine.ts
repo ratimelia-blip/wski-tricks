@@ -20,6 +20,9 @@ export type TrickPhase = 'stable' | 'rotating' | 'pending-credit';
 export interface TrickAttempt {
   id: number;
   startTime: number; endTime: number;
+  /** when the trick was completed: landing for airborne tricks, reaching the end orientation for surface tricks (9.15) */
+  completeTime: number;
+  landTime: number | null;
   startFacing: Facing; endFacing: Facing | null;
   rotationDeg: number; // signed integrated yaw rotation (+ = clockwise from above / toward the right)
   maxOffsetDeg: number; // largest |offset| from the start orientation
@@ -128,7 +131,7 @@ export class TrickRecognitionEngine {
       if (Math.abs(offsetDeg) > RECOG.startOffset || s.airborne) {
         this.phase = 'rotating';
         this.current = {
-          id: this.nextId++, startTime: t, endTime: t, startFacing: this.facing, endFacing: null,
+          id: this.nextId++, startTime: t, endTime: t, completeTime: t, landTime: null, startFacing: this.facing, endFacing: null,
           rotationDeg: 0, maxOffsetDeg: 0, peakYawRateDeg: 0, stoppedSideways: false, stopSide: 0,
           airborne: false, maxAir: 0, takeoffOffsetDeg: null, crossedCrest: false, flipDeg: 0, maxFlipDeg: 0, feetAboveHead: false, category: null,
           minTension: sim.rope.tension, maxTension: sim.rope.tension,
@@ -168,6 +171,7 @@ export class TrickRecognitionEngine {
     } else if (c.airborne && this.lastFlipSigned !== 0) {
       c.flipDeg = this.lastFlipSigned; this.lastFlipSigned = 0;
     }
+    if (!s.airborne && c.airborne && c.landTime === null) c.landTime = t;
     const absOff = Math.abs(offsetDeg);
     if (absOff >= RECOG.sideSlideMin && absOff <= RECOG.sideSlideMax && Math.abs(rateDeg) < RECOG.stopRate) {
       this.stopT += dt;
@@ -178,6 +182,7 @@ export class TrickRecognitionEngine {
 
   private close(c: TrickAttempt, t: number, end: Facing | null, upright: boolean) {
     c.endTime = t; c.endFacing = end;
+    c.completeTime = c.landTime ?? Math.max(c.startTime, t - RECOG.hesTime);
     this.phase = 'stable'; this.current = null;
     if (end) { this.facing = end; this.startUnwrapped = this.unwrapped - (end === 'F' ? this.lastRel : wrap(this.lastRel - Math.PI)); }
     this.classify(c, upright);

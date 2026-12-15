@@ -9,13 +9,15 @@ export interface Settings {
   quality: Quality;
   sensitivity: number; joystickRadius: number; leftHanded: boolean; haptics: boolean;
   debug: boolean;
+  mode: 'free' | 'competition';
+  bestScore: number;
 }
 
 const KEY = 'wski-tricks.settings.v1';
 export const DEFAULT_SETTINGS: Settings = {
   speedKmh: 29, ropeLength: ROPE.defaultLength, wakeScale: 1,
   difficulty: 'normal', camera: 'skier', cameraDistance: 1, quality: 'medium',
-  sensitivity: 1, joystickRadius: 64, leftHanded: false, haptics: true, debug: false,
+  sensitivity: 1, joystickRadius: 64, leftHanded: false, haptics: true, debug: false, mode: 'free', bestScore: 0,
 };
 
 export function loadSettings(): Settings {

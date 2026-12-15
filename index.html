@@ -27,6 +27,19 @@
     #trick { position: fixed; top: calc(var(--sa-t) + 80px); left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 20px; text-shadow: 0 2px 4px #000c; z-index: 3; pointer-events: none; text-align: center; max-width: 70vw; }
     #trick small { display: block; font-size: 12px; font-weight: 600; opacity: .9; }
     #trick.ok { color: #9be38a; } #trick.no { color: #ffb4a6; }
+    #comp { position: fixed; left: 50%; top: calc(var(--sa-t) + 8px); transform: translateX(-50%); z-index: 3; background: var(--panel); border-radius: 10px; padding: 5px 12px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; text-align: center; }
+    #comp:empty { display: none; }
+    #comp b { font-size: 22px; color: var(--accent); }
+    #overlay { position: fixed; inset: 0; z-index: 9; background: rgba(6,18,26,.82); display: none; align-items: flex-start; justify-content: center; overflow-y: auto; padding: calc(var(--sa-t) + 10px) calc(var(--sa-r) + 14px) calc(var(--sa-b) + 80px) calc(var(--sa-l) + 14px); touch-action: pan-y; }
+    #overlay .card { width: min(720px, 100%); margin: auto 0; }
+    #overlay h2 { margin: 0 0 4px; font-size: 22px; } #overlay h2 b { color: var(--accent); }
+    #overlay table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 10px; }
+    #overlay td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.1); vertical-align: top; }
+    #overlay td.p { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+    #overlay .ok { color: #9be38a; } #overlay .no { color: #ffb4a6; } #overlay .muted { opacity: .7; font-size: 12px; }
+    #overlay .btns { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--sa-b) + 8px); display: flex; gap: 8px; }
+    #overlay .btns button { background: var(--accent); color: #111; border: 0; border-radius: 12px; font-size: 16px; font-weight: 800; padding: 12px 20px; min-height: 48px; }
+    #overlay .btns button.alt { background: rgba(255,255,255,.12); color: var(--ink); }
     #tlog { position: fixed; right: calc(var(--sa-r) + 10px); top: calc(var(--sa-t) + 58px); z-index: 3; font-size: 11px; line-height: 1.45; text-align: right; background: var(--panel); border-radius: 8px; padding: 4px 8px; pointer-events: none; max-width: 38vw; }
     #tlog:empty { display: none; }
     #hud { position: fixed; top: calc(var(--sa-t) + 8px); left: calc(var(--sa-l) + 10px); right: calc(var(--sa-r) + 10px); display: flex; justify-content: space-between; align-items: flex-start; z-index: 3; pointer-events: none; }
@@ -68,6 +81,8 @@
   </div>
   <div id="state"></div>
   <div id="trick"></div>
+  <div id="comp"></div>
+  <div id="overlay"><div class="card" id="overlay-card"></div></div>
   <div id="tlog"></div>
   <button class="ui-btn" id="restart">Restart ↻</button>
   <div id="debug"></div>

@@ -4,6 +4,14 @@ import type { Settings, Quality } from '../core/SettingsManager';
 import { CAMERA_LABEL, CAMERA_MODES, CameraMode } from '../render/CameraController';
 import type { Simulation } from '../sim/Simulation';
 import type { TrickAttempt } from '../tricks/TrickRecognitionEngine';
+import type { RunResult, ScoredTrick } from '../tricks/TrickScoringSystem';
+import type { CompetitionManager } from '../game/CompetitionManager';
+
+const STATUS_TEXT: Record<string, string> = {
+  basic: 'scored', reverse: 'reverse — scored', repeat: 'repeat — 0 (9.21a)', 'not-credited': 'no credit', 'out-of-time': 'after 20 s — 0 (9.17a)',
+  positional: 'before entrance buoy — positional (9.07)', 'flip-limit': 'over 6 flips — 0 (9.19)', 'not-in-chart': 'not in chart', 'no-reverse-value': 'no reverse value',
+};
+const esc = (x: string) => x.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -41,6 +49,7 @@ export class UIManager {
     c.appendChild(h);
     // hidden developer mode: tap the title 5 times
     let taps = 0; h.onclick = () => { if (++taps >= 5) { taps = 0; s.debug = !s.debug; this.onChange(); document.getElementById('btn-dbg')!.style.display = s.debug ? '' : 'none'; } };
+    c.appendChild(this.seg('Mode', [{ v: 'free', t: 'Free ski / practice' }, { v: 'competition', t: 'Competition (2 × 20 s, official scoring)' }] as { v: Settings['mode']; t: string }[], () => s.mode, (v) => (s.mode = v)));
     c.appendChild(this.seg('Boat speed (game presets — Rule 9.03: skier\'s choice)', SPEED_PRESETS.map((p) => ({ v: p.kmh, t: `${p.label} ${p.kmh}` })), () => s.speedKmh, (v) => (s.speedKmh = v)));
     c.appendChild(this.range('Exact speed', SPEED_MIN_KMH, SPEED_MAX_KMH, 0.5, () => s.speedKmh, (v) => (s.speedKmh = v), (v) => `${v.toFixed(1)} km/h`));
     c.appendChild(this.range('Rope length (Rule 5.10: any length)', ROPE.minLength, ROPE.maxLength, 0.5, () => s.ropeLength, (v) => (s.ropeLength = v), (v) => `${v.toFixed(1)} m`));
@@ -90,6 +99,56 @@ export class UIManager {
   }
 
   noteLanding(time: number) { this.lastLanding = time; }
+
+  /** Competition HUD: pass, distance to the entrance buoy, then the 20 s clock. */
+  compHud(comp: CompetitionManager | null, sim: Simulation) {
+    const el = $('comp');
+    if (!comp) { el.textContent = ''; return; }
+    const left = comp.timeLeft(sim);
+    if (comp.phase === 'approach') el.innerHTML = `PASS ${comp.pass} · entrance buoy in <b>${Math.max(0, comp.toEntry(sim)).toFixed(0)} m</b>`;
+    else if (comp.phase === 'in-pass') el.innerHTML = `PASS ${comp.pass} · <b>${left!.toFixed(1)}</b> s`;
+    else el.innerHTML = `PASS ${comp.pass} · over`;
+  }
+
+  private rows(ts: ScoredTrick[]) {
+    if (!ts.length) return '<tr><td class="muted">No tricks</td></tr>';
+    return ts.map((t) => `<tr><td>${t.completeTime >= 0 ? t.completeTime.toFixed(1) + ' s' : '—'}</td><td><b>${esc(t.label)}</b> ${esc(t.direction ?? '')}</td>` +
+      `<td class="${t.points > 0 ? 'ok' : 'no'}">${esc(STATUS_TEXT[t.status] ?? t.status)}${t.note && t.status === 'not-credited' ? '<br><span class="muted">' + esc(t.note) + '</span>' : ''}</td><td class="p">${t.points}</td></tr>`).join('');
+  }
+
+  showOverlay(html: string, buttons: { t: string; alt?: boolean; on: () => void }[]) {
+    const o = $('overlay'); o.style.display = 'flex';
+    $('overlay-card').innerHTML = html + '<div class="btns"></div>';
+    const b = $('overlay-card').querySelector('.btns')!;
+    for (const x of buttons) { const el = document.createElement('button'); el.textContent = x.t; if (x.alt) el.className = 'alt'; el.onclick = x.on; b.appendChild(el); }
+  }
+  hideOverlay() { $('overlay').style.display = 'none'; }
+
+  passOver(pass: 1 | 2, r: RunResult, fell: boolean, lost: boolean, speeds: number[], onSpeed: (v: number) => void, onNext: () => void) {
+    const p = r.passes[pass - 1];
+    let speed = this.settings.speedKmh;
+    const speedBtns = speeds.map((v) => `<button data-v="${v}" style="margin:2px;padding:8px 10px;border-radius:8px;border:1px solid #fff4;background:${v === speed ? 'var(--accent)' : '#ffffff14'};color:${v === speed ? '#111' : 'inherit'}">${v} km/h</button>`).join('');
+    this.showOverlay(`<h2>Pass ${pass} · <b>${p.points}</b> points</h2>
+      <div class="muted">${lost ? 'Fell before the pass started — pass lost (9.06a).' : fell ? 'The pass ended with a fall (9.08b).' : '20-second pass complete.'} Pass 2 runs the other way down the lake (9.09).</div>
+      <table>${this.rows(p.tricks)}</table>
+      <div class="muted">Speed for pass 2 (your choice, 9.10):</div><div id="p2speed">${speedBtns}</div>`,
+      [{ t: 'Start pass 2 ▶', on: onNext }]);
+    $('p2speed').querySelectorAll('button').forEach((b) => (b as HTMLButtonElement).onclick = () => { speed = Number((b as HTMLElement).dataset.v); onSpeed(speed); this.passOver(pass, r, fell, lost, speeds, onSpeed, onNext); });
+  }
+
+  results(r: RunResult, field: { name: string; score: number }[], personalBest: number, onAgain: () => void, onMenu: () => void) {
+    const all = [...field, { name: 'You', score: r.total }].sort((a, b) => b.score - a.score);
+    const rank = all.findIndex((x) => x.name === 'You') + 1;
+    const best = r.best ? `${esc(r.best.label)} (${r.best.points})` : '—';
+    const pb = r.total > personalBest ? `<span class="ok">New personal best!</span>` : `Personal best: ${personalBest}`;
+    this.showOverlay(`<h2>Total <b>${r.total}</b> · place ${rank} of ${all.length}</h2>
+      <div class="muted">Pass 1: ${r.passes[0].points} · Pass 2: ${r.passes[1].points} · flips scored ${r.flipsScored}/6 · highest-value trick ${best} · ${pb}</div>
+      <h3 style="margin:10px 0 0">Pass 1</h3><table>${this.rows(r.passes[0].tricks)}</table>
+      <h3 style="margin:6px 0 0">Pass 2</h3><table>${this.rows(r.passes[1].tricks)}</table>
+      <h3 style="margin:6px 0 0">Standings</h3><table>${all.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.name)}</td><td class="p">${x.score}</td></tr>`).join('')}</table>
+      <div class="muted">Other skiers are a simulated field for this speed, not real athletes or results. Scoring: IWWF 2026 Rule 9, trick values effective 1 Nov 2026, 1 ski.</div>`,
+      [{ t: 'Ski again', on: onAgain }, { t: 'Menu', alt: true, on: onMenu }]);
+  }
 
   private trickTimer = 0;
   private recent: string[] = [];

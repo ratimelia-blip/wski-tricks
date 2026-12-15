@@ -14,6 +14,9 @@ import { UIManager } from './ui/UIManager';
 import { NEUTRAL_INPUT } from './core/types';
 import { App } from '@capacitor/app';
 import { WakeCutBot, BotTrick } from './dev/WakeCutBot';
+import { CompetitionManager } from './game/CompetitionManager';
+import { CourseView } from './render/CourseView';
+import { SPEED_PRESETS } from './config';
 
 const settings = loadSettings();
 const $ = (id: string) => document.getElementById(id)!;
@@ -28,6 +31,8 @@ const QUALITY = {
 let renderer: THREE.WebGLRenderer;
 let scene: THREE.Scene;
 let sim: Simulation;
+let course: CourseView;
+let comp: CompetitionManager | null = null;
 let water: WaterView, boatView: BoatView, skierView: SkierView, ropeView: RopeView, spray: SprayView, env: EnvironmentView;
 const camera = new CameraController(innerWidth / innerHeight);
 let running = false;
@@ -50,11 +55,12 @@ function buildWorld() {
   skierView = new SkierView(scene, q.shadows);
   ropeView = new RopeView(scene);
   spray = new SprayView(scene, settings.quality === 'low' ? 350 : 700);
+  course = new CourseView(scene);
   spray.setScale(innerHeight);
 }
 
-function newSim() {
-  sim = new Simulation({ speedKmh: settings.speedKmh, ropeLength: settings.ropeLength, wakeScale: settings.wakeScale });
+function newSim(speedKmh = settings.speedKmh) {
+  sim = new Simulation({ speedKmh, ropeLength: settings.ropeLength, wakeScale: settings.wakeScale });
   sim.skier.balanceMargin = settings.difficulty === 'pro' ? BALANCE.proMargin : BALANCE.assistedMargin;
   camera.mode = settings.camera; camera.distanceScale = settings.cameraDistance; camera.snap();
   const pyl = sim.boat.pylon();
@@ -62,6 +68,42 @@ function newSim() {
   lastEvents = 0;
   sim.tricks.onResult = (a) => { ui.trickResult(a); input.vibrate(a.credited ? 30 : 10); };
   ui.clearTricks();
+}
+
+/** Simulated opponents for the results table (clearly labelled as simulated, not real results). */
+function simulatedField(kmh: number) {
+  const level = Math.min(1, Math.max(0, (kmh - 20) / 14));
+  const base = 200 + level * level * 9000;
+  let seed = Math.round(kmh * 10);
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  return 'ABCDEFG'.split('').map((l) => ({ name: `Skier ${l} (sim)`, score: Math.round((base * (0.5 + rnd() * 0.8)) / 10) * 10 }));
+}
+
+function startCompetitionPass(pass: 1 | 2, kmh: number) {
+  newSim(kmh);
+  comp!.beginPass(sim, pass, kmh);
+  course.show(comp!.current.entryX, 1);
+  env.setDirection(pass === 1 ? 1 : -1);
+  sim.onStep = () => comp!.update(sim);
+  ui.hideOverlay();
+  paused = false; last = performance.now();
+}
+
+function startCompetition() {
+  comp = new CompetitionManager();
+  let p2speed = settings.speedKmh;
+  comp.onPassOver = (p, r) => {
+    if (p.pass !== 1) return;
+    paused = true;
+    ui.passOver(1, r, p.fell, p.lost, SPEED_PRESETS.map((x) => x.kmh), (v) => (p2speed = v), () => startCompetitionPass(2, p2speed));
+  };
+  comp.onFinished = (r) => {
+    paused = true;
+    const pb = settings.bestScore;
+    if (r.total > pb) { settings.bestScore = r.total; saveSettings(settings); }
+    ui.results(r, simulatedField(settings.speedKmh), pb, () => startCompetition(), () => { ui.hideOverlay(); comp = null; course.hide(); ui.showMenu(true); });
+  };
+  startCompetitionPass(1, settings.speedKmh);
 }
 
 const input = new MobileInputController($('controls'), $('stick'), $('knob'), $('pop'), {
@@ -79,7 +121,8 @@ let builtQuality = '';
 function start() {
   saveSettings(settings);
   if (builtQuality !== settings.quality) { buildWorld(); builtQuality = settings.quality; }
-  newSim();
+  comp = null; course.hide(); env.setDirection(1);
+  if (settings.mode === 'competition') startCompetition(); else newSim();
   ui.showMenu(false);
   paused = false;
   try { (screen.orientation as any)?.lock?.('landscape').catch(() => {}); } catch { /* not supported */ }
@@ -123,7 +166,7 @@ function frame(now: number) {
   if (demoBot && sim.skier.fallen) demoBot = null;
   if (demoBot) { const n = sim.advanceWith(dt, () => demoBot!.input(sim)); void n; }
   else sim.advance(dt, sim.skier.fallen ? NEUTRAL_INPUT : input.state);
-  if (sim.skier.fallen && sim.skier.fallTimer > 3.5) $('restart').style.display = 'block';
+  if (!comp && sim.skier.fallen && sim.skier.fallTimer > 3.5) $('restart').style.display = 'block';
 
   const s = sim.skier;
   // events → haptics / spray bursts
@@ -173,6 +216,8 @@ function frame(now: number) {
   env.update(skierPos);
   renderer.render(scene, camera.cam);
   ui.hud(sim, settings.debug);
+  if (comp) { $('restart').style.display = 'none'; course.bob(sim.time); }
+  ui.compHud(comp, sim);
   if (settings.debug) $('debug').textContent += `\nfps ${fps.v.toFixed(0)}  draw calls ${renderer.info.render.calls}`;
 
   function burst(n: number, up: number) {

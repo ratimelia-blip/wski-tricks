@@ -59,6 +59,10 @@ export class EnvironmentView {
     }
   }
 
+  private dir = 1;
+  /** pass 2 runs the other way down the lake: the sun is on the other side */
+  setDirection(d: 1 | -1) { this.dir = d; }
+
   update(focus: THREE.Vector3) {
     const span = this.segLen * this.shore.length;
     for (const g of this.shore) {
@@ -66,7 +70,7 @@ export class EnvironmentView {
       while (g.position.x > focus.x + span - this.segLen * 2.5) g.position.x -= span;
     }
     this.sky.position.set(focus.x, 0, focus.z);
-    this.sun.position.set(focus.x + 30, 60, focus.z + 40);
+    this.sun.position.set(focus.x + 30 * this.dir, 60, focus.z + 40 * this.dir);
     this.sun.target.position.copy(focus);
   }
 }
