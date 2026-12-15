@@ -60,7 +60,9 @@ export class SkierPhysics {
   /** 'hand' = handle in the hands; 'toe' = rope's toe strap on the free (rear) foot — a different
    *  load path: the rope pulls low (at the foot), the skier balances on ONE leg (9.21i, Part 8). */
   hold: 'hand' | 'toe' = 'hand';
-  toeTransition = 0; // s left while the free foot goes into the strap (unstable, hands letting go)
+  toeTransition = 0;
+  /** free leg lifted (stepover) / ski tucked over the line (ski-line) — measured by the recogniser */
+  legUp = false; skiLineUp = false; // s left while the free foot goes into the strap (unstable, hands letting go)
   get toe() { return this.hold === 'toe'; }
   events: string[] = [];
 
@@ -167,6 +169,8 @@ export class SkierPhysics {
     const m = SKIER.mass;
     if (this.fallen) { this.stepFallen(dt, wake); return; }
 
+    this.legUp = !!input.leg;
+    this.skiLineUp = !!input.skiLine && this.airborne && !this.toe;
     const speedH = Math.hypot(this.vel[0], this.vel[2]);
     const fx = Math.cos(this.yaw), fz = Math.sin(this.yaw); // ski forward
     const sx = -Math.sin(this.yaw), sz = Math.cos(this.yaw); // ski right
@@ -229,7 +233,7 @@ export class SkierPhysics {
       const plane = carveFactor(uf, us);
       const assist = 1 - (1 - BALANCE.rollAssist) * plane;
       let rollCmd = this.rollEqSeen * assist + pRoll;
-      const oneLeg = this.toe ? TOE.balanceFactor * (this.toeTransition > 0 ? 0.6 : 1) : 1;
+      const oneLeg = (this.toe ? TOE.balanceFactor * (this.toeTransition > 0 ? 0.6 : 1) : 1) * (this.legUp ? TOE.balanceFactor : 1);
       const margin = this.balanceMargin * oneLeg;
       rollCmd = clamp(rollCmd, this.rollEqSeen - margin, this.rollEqSeen + margin);
       rollCmd = clamp(rollCmd, -BALANCE.maxRoll, BALANCE.maxRoll);
@@ -323,7 +327,7 @@ export class SkierPhysics {
       // Holding the pad in the air = tucked (arms and knees in): smaller moment of inertia, faster
       // rotation for the same angular momentum. Letting go = open = slower. This is how the skier
       // "spots" the landing.
-      const tuck = input.load ? FLIP.tuckFactor : 1;
+      const tuck = input.load || this.skiLineUp ? FLIP.tuckFactor : 1;
       this.yaw = wrap(this.yaw + this.yawRate * tuck * dt);
       // somersault: free rotation about the lateral axis (tucking speeds it up a little)
       this.flipAngle += this.flipRate * tuck * dt;

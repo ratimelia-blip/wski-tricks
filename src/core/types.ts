@@ -4,6 +4,8 @@ export interface SkierInput {
   lean: number; // -1..1  +1 = lean back / load the rope, -1 = forward (left joystick Y)
   load: boolean; // pop button held = crouch/load; release = extend (pop)
   flip?: number; // -1..1 somersault wind-up while loading: + = front flip, - = back flip (right pad vertical drag)
+  leg?: boolean; // stepover: lift the free leg over the line (hold)
+  skiLine?: boolean; // ski-line: tuck the ski up over the line in the air (hold)
   rotate?: number; // -1..1 body/ski rotation (right pad drag). + = clockwise seen from above (toward the right)
 }
 export const NEUTRAL_INPUT: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0, flip: 0 };

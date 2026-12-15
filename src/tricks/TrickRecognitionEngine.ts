@@ -36,6 +36,10 @@ export interface TrickAttempt {
   category: 'surface' | 'wake' | 'flip' | null;
   hold: 'hand' | 'toe';
   toeTouch?: boolean;
+  /** stepover: free-leg lifts during the trick, timing checks (9.21e) */
+  legLifts: number; legEarly: boolean; legDuringTurn: boolean; legDownAtEnd: boolean;
+  /** ski-line: time the ski was held over a taut line, high enough, in the air (9.21f) */
+  skiLineT: number; skiLineTried: boolean; skiLineLow: boolean; skiLineSlack: boolean;
   quiet?: boolean; // not shown to the player (plain wake jump)
   minTension: number; maxTension: number;
   code: string | null;
@@ -57,6 +61,11 @@ export const RECOG = {
   stopRate: 45, stopTime: 0.1,
   preTurnDeg: 30, // rotation already done at takeoff that counts as a pre-turn
   flipTol: 60, // ° tolerance on a complete somersault
+  legEarlyTime: 0.25, // s the leg may be up before the turn starts and still count as simultaneous (9.21e)
+  turnRate: 120, // °/s: 'turning' while the leg is up
+  skiLineHeight: 0.3, // m the ski must be above the water to pass over the line
+  skiLineTime: 0.1,
+  skiLineMaxSlack: 0.35, // m of slack beyond which the line sags into the water // s over the taut line
   recoveryTime: 0.8, // s the skier must stay up (skiing position) after completion — 9.16a / 9.17b
 };
 
@@ -78,6 +87,8 @@ export class TrickRecognitionEngine {
   private lastFlipSigned = 0;
   private lastLat = 0;
   private lastPop = 0;
+  private legPrev = false;
+  private legUpT: number | null = null;
   private popOffsetStable: number | null = null;
   private lastPopT = 0;
   private spanMin = 0; private spanMax = 0; private spanHw = 0;
@@ -127,7 +138,11 @@ export class TrickRecognitionEngine {
     this.steadyT = steady ? this.steadyT + dt : 0;
     const offsetDeg = ((this.unwrapped - this.startUnwrapped) * 180) / Math.PI;
 
+    const legRise = s.legUp && !this.legPrev;
+    this.legPrev = s.legUp;
     if (this.phase !== 'rotating') {
+      if (legRise) this.legUpT = t;
+      if (!s.legUp) this.legUpT = null;
       if (s.popCount !== this.lastPop) { this.lastPop = s.popCount; this.popOffsetStable = offsetDeg; this.lastPopT = t; }
       if (this.steadyT >= RECOG.hesTime) { this.facing = nearF ? 'F' : 'B'; this.startUnwrapped = this.unwrapped - (nearF ? rel : wrap(rel - Math.PI)); }
       if (Math.abs(offsetDeg) > RECOG.startOffset || s.airborne) {
@@ -135,13 +150,17 @@ export class TrickRecognitionEngine {
         this.current = {
           id: this.nextId++, startTime: t, endTime: t, completeTime: t, landTime: null, startFacing: this.facing, endFacing: null,
           rotationDeg: 0, maxOffsetDeg: 0, peakYawRateDeg: 0, stoppedSideways: false, stopSide: 0,
-          airborne: false, maxAir: 0, takeoffOffsetDeg: null, crossedCrest: false, flipDeg: 0, maxFlipDeg: 0, feetAboveHead: false, category: null, hold: s.hold,
+          airborne: false, maxAir: 0, takeoffOffsetDeg: null, crossedCrest: false, flipDeg: 0, maxFlipDeg: 0, feetAboveHead: false, category: null, hold: s.hold, legLifts: 0, legEarly: false, legDuringTurn: false, legDownAtEnd: true, skiLineT: 0, skiLineTried: false, skiLineLow: false, skiLineSlack: false,
           minTension: sim.rope.tension, maxTension: sim.rope.tension,
           code: null, direction: null, reverse: false, credited: null, reasons: [], value: null, log: [],
         };
         this.current.log.push(`${t.toFixed(2)} start from ${this.facing} (offset ${offsetDeg.toFixed(0)}°)`);
         if (this.popOffsetStable !== null && t - this.lastPopT < 0.5) { this.current.takeoffOffsetDeg = this.popOffsetStable; }
         this.popOffsetStable = null;
+        if (this.legUpT !== null) {
+          // leg already up when the turn began: fine if it went up together with the turn (≤0.25 s)
+          if (t - this.legUpT > RECOG.legEarlyTime) this.current.legEarly = true; else this.current.legLifts = 1;
+        }
         this.stopT = 0;
       }
       return;
@@ -151,6 +170,16 @@ export class TrickRecognitionEngine {
     c.rotationDeg = offsetDeg;
     c.maxOffsetDeg = Math.max(c.maxOffsetDeg, Math.abs(offsetDeg));
     c.peakYawRateDeg = Math.max(c.peakYawRateDeg, Math.abs(rateDeg));
+    if (legRise) { c.legLifts++; c.log.push(`${t.toFixed(2)} free leg lifted over the line`); }
+    if (s.legUp && Math.abs(rateDeg) > RECOG.turnRate) c.legDuringTurn = true;
+    if (s.skiLineUp) {
+      c.skiLineTried = true;
+      const h = s.pos[1] - s.surfaceH;
+      if (h < RECOG.skiLineHeight) c.skiLineLow = true;
+      // the line is out of the water when it hangs nearly straight (little slack to sag into the water)
+      else if (sim.rope.distance < sim.rope.length - RECOG.skiLineMaxSlack) c.skiLineSlack = true;
+      else c.skiLineT += dt;
+    }
     if (s.hold !== c.hold && !c.reasons.includes('changed hold during the trick')) c.reasons.push('changed hold during the trick');
     if (s.events.length && s.events[s.events.length - 1] === 'toe-foot-touch' && !c.toeTouch) { c.toeTouch = true; c.log.push(`${t.toFixed(2)} strap foot touched the ski`); }
     c.minTension = Math.min(c.minTension, sim.rope.tension); c.maxTension = Math.max(c.maxTension, sim.rope.tension);
@@ -167,7 +196,8 @@ export class TrickRecognitionEngine {
       // across the crest: the airborne span (from the last water contact) covers the crest line
       if (this.spanMin <= this.spanHw && this.spanMax >= this.spanHw && !c.crossedCrest) { c.log.push(`${t.toFixed(2)} crossed a wake crest in the air`); c.crossedCrest = true; }
       // somersault measured from the body, signed along the travel direction
-      const fdeg = (s.flipAngle * 180) / Math.PI * (Math.abs(s.relYaw) > Math.PI / 2 ? -1 : 1);
+      // signed by the facing at takeoff: a twist during the flip must not flip the front/back meaning
+      const fdeg = (s.flipAngle * 180) / Math.PI * (c.startFacing === 'B' ? -1 : 1);
       c.maxFlipDeg = Math.max(c.maxFlipDeg, Math.abs(fdeg));
       const a = Math.abs(fdeg) % 360;
       if (a > 120 && a < 240) c.feetAboveHead = true; // inverted: both feet above the head (9.21g)
@@ -187,6 +217,7 @@ export class TrickRecognitionEngine {
   private close(c: TrickAttempt, t: number, end: Facing | null, upright: boolean) {
     c.endTime = t; c.endFacing = end;
     c.completeTime = c.landTime ?? Math.max(c.startTime, t - RECOG.hesTime);
+    c.legDownAtEnd = !this.legPrev;
     this.phase = 'stable'; this.current = null;
     if (end) { this.facing = end; this.startUnwrapped = this.unwrapped - (end === 'F' ? this.lastRel : wrap(this.lastRel - Math.PI)); }
     this.classify(c, upright);
@@ -227,6 +258,36 @@ export class TrickRecognitionEngine {
 
   private finishLabel(c: TrickAttempt) {
     if (c.reasons.includes('changed hold during the trick')) { c.credited = false; c.code = null; return; }
+    if (!c.code) return;
+    // ---- stepover (9.21e) ----
+    const stepover = c.legLifts > 0 || c.legEarly;
+    if (stepover) {
+      if (c.legEarly) { c.reasons.push('leg over the line before the turn began — scores 0 (9.21e)'); c.credited = false; return; }
+      if (!c.legDuringTurn) { c.reasons.push('stepover and turn not simultaneous — scores 0 (9.21e)'); c.credited = false; return; }
+      if (!c.legDownAtEnd) { c.reasons.push('stepover not completed: free foot not back on the ski (9.21e)'); c.credited = false; return; }
+      if (c.category === 'flip') { c.reasons.push('stepover flips (BFLLB) are not in the 9.22 chart'); c.credited = false; return; }
+    }
+    // ---- ski line (9.21f) ----
+    const skiLine = c.skiLineT >= RECOG.skiLineTime;
+    if (c.skiLineTried && !skiLine) {
+      c.reasons.push(c.skiLineLow ? 'ski not high enough to pass over the line (9.21f)' : c.skiLineSlack ? 'line slack / in the water during the ski-line turn (9.21f)' : 'ski over the line too briefly (9.21f)');
+      c.credited = false; return;
+    }
+    if (stepover || skiLine) {
+      const n = Math.round(Math.abs(c.rotationDeg) / 180), from = c.startFacing;
+      const k = `${n}${from}`;
+      const map = (m: Record<string, string>) => m[k] ?? null;
+      let code: string | null = null;
+      if (c.category === 'surface') code = c.legLifts === 1 ? map({ '1F': 'LB', '1B': 'LF' }) : null;
+      else if (c.category === 'flip' && skiLine) code = c.code!.startsWith('F') ? map({ '3B': 'FFLSL5F' }) : map({ '1F': 'BFLSLB', '2B': 'BFLSLBB', '2F': 'BFLSLO', '3B': 'BFLSL5F' });
+      else if (skiLine && stepover) code = null;
+      else if (skiLine) code = map({ '1F': 'SLB', '1B': 'SLF', '2F': 'SLO', '2B': 'SLBB', '3F': 'SL5B', '3B': 'SL5F', '4B': 'SL7B', '4F': 'SL7F' });
+      else if (c.hold === 'toe') code = c.legLifts === 1 ? map({ '1F': 'TWLB', '1B': 'TWLF', '2F': 'TWLO', '2B': 'TWLBB', '3F': 'TWL5B', '3B': 'TWL5F', '4F': 'TWL7F' }) : null;
+      else code = c.legLifts === 2 ? map({ '3F': 'WL5LB', '3B': 'WL5LF' }) : c.legLifts === 1 ? map({ '1F': 'WLB', '1B': 'WLF', '2F': 'WLO', '2B': 'WLBB', '3F': 'WL5B', '3B': 'WL5F', '4F': 'WL7F', '4B': 'WL7B', '5F': 'WL9B', '5B': 'WL9F' }) : null;
+      if (!code) { c.reasons.push(`${stepover ? (c.legLifts === 2 ? 'double stepover' : 'stepover') : 'ski-line'} ${n * 180}° from ${from} is not in the 9.22 chart`); c.code = null; c.credited = false; return; }
+      c.code = code;
+      if (c.hold === 'toe') { this.applyReverse(c); return; } // toe stepover codes are already toe codes
+    }
     if (c.hold === 'toe' && c.code) {
       if (c.category === 'flip') { c.reasons.push('flips are not done on the toe-hold'); c.credited = false; return; }
       const tc = TrickRecognitionEngine.TOE_CODE[c.code];
@@ -236,7 +297,11 @@ export class TrickRecognitionEngine {
     }
     // reverse: same trick, opposite direction, immediately following (any 180 allowed in between) — 9.21h
     // (tentative label only — the official sequence scoring is Milestone 4)
-    const is180 = (code: string | null) => ['B', 'F', 'WB', 'WF', 'TB', 'TF', 'TWB', 'TWF'].includes(code ?? '');
+    this.applyReverse(c);
+  }
+
+  private applyReverse(c: TrickAttempt) {
+    const is180 = (code: string | null) => ['B', 'F', 'WB', 'WF', 'TB', 'TF', 'TWB', 'TWF', 'LB', 'LF', 'WLB', 'WLF', 'TWLB', 'TWLF', 'SLB', 'SLF'].includes(code ?? '');
     const prev = [...this.attempts].reverse().find((a) => a.credited !== false && a.code && (is180(c.code) || !is180(a.code)));
     if (prev && prev.code === c.code && prev.direction !== c.direction && !prev.reverse) c.reverse = true;
     const def = findTrick(c.code!, this.version);
@@ -257,10 +322,20 @@ export class TrickRecognitionEngine {
       const nFlips = Math.round(c.maxFlipDeg / 360);
       if (nFlips !== 1 || Math.abs(c.maxFlipDeg - 360) > RECOG.flipTol) { c.reasons.push(`somersault of ${c.maxFlipDeg.toFixed(0)}° is not one complete flip`); c.credited = false; return; }
       if (!c.feetAboveHead) { c.reasons.push('feet never above the head (9.21g)'); c.credited = false; return; }
-      if (absR >= 45) { c.reasons.push(`flip with ${absR.toFixed(0)}° twist — twisting flips (BFLB, FFLB…) are not implemented yet`); c.credited = false; return; }
-      c.code = c.flipDeg >= 0 ? 'FFL' : 'BFL';
-      // a reverse flip travels the opposite way across the wake (right→left vs left→right) — 9.21h
-      c.direction = this.takeoffLat > 0 ? 'left' : 'right';
+      const tw = Math.round(absR / 180);
+      if (Math.abs(absR - tw * 180) > RECOG.rotTol) { c.reasons.push(`flip twist ${absR.toFixed(0)}° is not a whole 180° multiple`); c.credited = false; return; }
+      const expectEnd: Facing = tw % 2 === 0 ? c.startFacing : c.startFacing === 'F' ? 'B' : 'F';
+      if (c.endFacing !== expectEnd) { c.reasons.push('end orientation does not match the twist'); c.credited = false; return; }
+      const front = c.flipDeg >= 0, k = `${tw}${c.startFacing}`;
+      const backMap: Record<string, string> = { '0F': 'BFL', '0B': 'BFL', '1F': 'BFLB', '1B': 'BFLF', '2B': 'BFLBB', '2F': 'BFLO', '3F': 'BFL5B', '3B': 'BFL5F' };
+      const frontMap: Record<string, string> = { '0F': 'FFL', '0B': 'FFL', '1F': 'FFLB', '1B': 'FFLF', '2B': 'FFLBB', '3B': 'FFL5F' };
+      const code = (front ? frontMap : backMap)[k];
+      if (!code) { c.reasons.push(`${front ? 'front' : 'back'} flip with ${tw * 180}° twist from ${c.startFacing} is not in the 9.22 chart`); c.credited = false; return; }
+      c.code = code;
+      if (tw >= 3) c.log.push('note: 540° flips must be hand-to-hand (9.21g) — handle passes are not simulated');
+      // a reverse flip travels the opposite way across the wake (right→left vs left→right) — 9.21h;
+      // for twisting flips the twist direction also defines the reverse (9.21g BFLB note)
+      c.direction = tw === 0 ? (this.takeoffLat > 0 ? 'left' : 'right') : R >= 0 ? 'right' : 'left';
       return;
     }
     c.category = 'wake';

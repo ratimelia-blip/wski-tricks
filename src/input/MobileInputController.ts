@@ -54,6 +54,13 @@ export class MobileInputController {
     if (e.clientX < this.edgeGuard || e.clientX > W - this.edgeGuard || e.clientY > H - this.edgeGuard) return;
     const target = e.target as HTMLElement;
     if (target.closest('.ui-btn')) return;
+    const hb = target.closest('.hold-btn') as HTMLElement | null;
+    if (hb) {
+      e.preventDefault();
+      const k = hb.dataset.k as 'leg' | 'skiLine';
+      this.holdIds.set(e.pointerId, k); this.state[k] = true; hb.classList.add('active');
+      return;
+    }
     e.preventDefault();
     if (target.closest('#pop') || (!this.isStickSide(e.clientX) && this.popId === null)) {
       if (this.popId !== null) return;
@@ -93,9 +100,12 @@ export class MobileInputController {
         this.popEl.style.setProperty('--rot', `${r * 40}deg`);
       } else if (this.popMode === 'load+turn') {
         // wake wind-up released with the pop: sideways = spin in 180° steps, up/down = front/back flip
-        if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 18) {
-          this.state.flip = dy < 0 ? 1 : -1; this.state.rotate = 0;
-          this.windLabel = dy < 0 ? 'FRONT FLIP' : 'BACK FLIP';
+        if (Math.abs(dy) > 18 && (Math.abs(dy) > Math.abs(dx) || this.state.flip)) {
+          // flip; a sideways component adds a twist in 180° steps (BFLB, BFLO, FFLB…)
+          this.state.flip = dy < 0 ? 1 : -1;
+          const tw = Math.max(0, Math.min(3, Math.floor(Math.abs(dx) / (this.spinStepPx * 1.5))));
+          this.state.rotate = Math.sign(dx) * tw * 0.36;
+          this.windLabel = (dy < 0 ? 'FRONT FLIP' : 'BACK FLIP') + (tw ? ` + ${tw * 180}° ${dx > 0 ? '⟳' : '⟲'}` : '');
         } else {
           const level = Math.max(0, Math.min(4, Math.ceil((Math.abs(dx) - 14) / this.spinStepPx)));
           this.state.rotate = Math.sign(dx) * level * 0.36; this.state.flip = 0;
@@ -118,7 +128,10 @@ export class MobileInputController {
     this.state.lean = curve(dy / r); // pull down/back = lean back against the rope
   };
 
+  private holdIds = new Map<number, 'leg' | 'skiLine'>();
   private up = (e: PointerEvent) => {
+    const hk = this.holdIds.get(e.pointerId);
+    if (hk) { this.holdIds.delete(e.pointerId); this.state[hk] = false; document.querySelector(`.hold-btn[data-k="${hk}"]`)?.classList.remove('active'); }
     if (e.pointerId === this.stickId) {
       this.stickId = null; this.state.steer = 0; this.state.lean = 0;
       this.stickEl.classList.remove('active');
@@ -145,6 +158,7 @@ export class MobileInputController {
       // with Space held (loading) Q/E is a wake-spin wind-up of 1–4 × 180° (keys 1–4); otherwise a surface turn
       this.state.rotate = this.state.load ? dir * this.keyLevel * 0.36 : dir;
       this.state.flip = this.state.load ? (k.has('KeyR') ? 1 : 0) - (k.has('KeyF') ? 1 : 0) : 0;
+      if (this.holdIds.size === 0) { this.state.leg = k.has('KeyZ'); this.state.skiLine = k.has('KeyX'); }
     }
   }
 

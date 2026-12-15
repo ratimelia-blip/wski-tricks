@@ -19,6 +19,11 @@
     #knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.55); transform: translate(-50%,-50%); }
     #stick-hint { position: fixed; left: calc(var(--sa-l) + 7vw); bottom: calc(var(--sa-b) + 9vh); width: 118px; height: 118px; border-radius: 50%; border: 2px dashed rgba(255,255,255,.25); display: grid; place-items: center; font-size: 12px; opacity: .8; pointer-events: none; text-align: center; line-height: 1.3; }
     #pop { position: fixed; right: calc(var(--sa-r) + 10vw); bottom: calc(var(--sa-b) + 8vh); width: 112px; height: 112px; border-radius: 50%; background: rgba(242,194,48,.22); border: 3px solid rgba(242,194,48,.85); display: grid; place-items: center; font-weight: 800; letter-spacing: .06em; font-size: 15px; text-align: center; line-height: 1.15; }
+    .hold-btn { position: fixed; width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.45); display: grid; place-items: center; font-size: 11px; font-weight: 800; text-align: center; line-height: 1.05; }
+    .hold-btn small { font-size: 8px; font-weight: 600; }
+    .hold-btn.active { background: rgba(255,255,255,.45); }
+    #btn-leg { right: calc(var(--sa-r) + 10vw + 118px); bottom: calc(var(--sa-b) + 8vh + 70px); }
+    #btn-line { right: calc(var(--sa-r) + 10vw + 70px); bottom: calc(var(--sa-b) + 8vh + 122px); }
     #pop.left { right: auto; left: calc(var(--sa-l) + 6vw); }
     #pop.active { background: rgba(242,194,48,.6); transform: scale(.94); }
     #pop[data-wind]:not([data-wind=''])::after { content: attr(data-wind); position: absolute; bottom: 118%; left: 50%; transform: translateX(-50%); white-space: nowrap; background: var(--panel); padding: 4px 10px; border-radius: 8px; font-size: 14px; }
@@ -73,6 +78,8 @@
   <div id="controls">
     <div id="stick-hint">drag here<br>lean / edge<br>pull ↓ = load</div>
     <div id="stick"><div id="knob"></div></div>
+    <div class="hold-btn" data-k="leg" id="btn-leg">STEP<br><small>leg over</small></div>
+    <div class="hold-btn" data-k="skiLine" id="btn-line">LINE<br><small>ski over</small></div>
     <div id="pop"><span>LOAD<br><small style="font-size:10px;font-weight:600">hold · release = pop</small><br><small style="font-size:11px">⟵ turn ⟶</small></span></div>
   </div>
   <div id="hud">

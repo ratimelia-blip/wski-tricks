@@ -124,7 +124,7 @@ export class SkierView {
       .applyAxisAngle(fwd, s.roll); // + roll = lean right (top moves to +right)
     const crouch = s.crouch;
     const mid = footF.clone().add(footR).multiplyScalar(0.5);
-    const hipH = 0.86 * (1 - 0.3 * crouch);
+    const hipH = 0.86 * (1 - 0.3 * crouch) * (s.skiLineUp ? 0.62 : 1);
     const hip = mid.clone().addScaledVector(lean, hipH);
     const chestLean = UP.clone().applyAxisAngle(right, s.pitch * 0.55).applyAxisAngle(fwd, s.roll * 0.8);
     const chest = hip.clone().addScaledVector(chestLean, SEG.torso).addScaledVector(fwd, 0.06 * crouch);
@@ -154,7 +154,9 @@ export class SkierView {
     // the skier gets into it); the standing leg carries everything
     const H0 = new THREE.Vector3(handle[0], handle[1], handle[2]);
     const toeBlend = s.toe ? 1 - s.toeTransition / TOE.transitionTime : 0;
-    const footRT = footR.clone().lerp(H0, toeBlend);
+    let footRT = footR.clone().lerp(H0, toeBlend);
+    // stepover: free leg lifted high and swung over the line; ski-line: knees tucked to the chest
+    if (s.legUp && !s.toe) footRT = hip.clone().addScaledVector(UP, -0.25).addScaledVector(right, 0.35).addScaledVector(fwd, 0.25);
     const legR = this.ik(hipR, footRT, SEG.thigh, SEG.shin, kneePole.clone().addScaledVector(right, 0.4));
     this.place(this.limbs.thighL, hipL, legF.mid); this.place(this.limbs.shinL, legF.mid, legF.end); this.joints.kneeL.position.copy(legF.mid);
     this.place(this.limbs.thighR, hipR, legR.mid); this.place(this.limbs.shinR, legR.mid, legR.end); this.joints.kneeR.position.copy(legR.mid);

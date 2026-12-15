@@ -2,7 +2,7 @@ import type { Simulation } from '../sim/Simulation';
 import type { SkierInput } from '../core/types';
 import { FLIP, GRAVITY } from '../config';
 
-export interface BotTrick { spin?: number; flip?: 1 | -1; targetDeg?: number }
+export interface BotTrick { spin?: number; flip?: 1 | -1; targetDeg?: number; leg?: 1 | 2; skiLine?: boolean }
 
 /**
  * Scripted "skilled player" used by automated tests and the attract demo.
@@ -49,7 +49,13 @@ export class WakeCutBot {
         const open = done + rate * tl, tucked = done + rate * FLIP.tuckFactor * tl;
         tuck = Math.abs(tucked - target) < Math.abs(open - target);
       }
-      return { steer: 0, lean: 0.3, load: tuck };
+      // stepover / ski-line actions timed against the measured rotation progress
+      const prog = this.trick.targetDeg ? Math.abs(this.spun(sim)) / ((this.trick.targetDeg * Math.PI) / 180) : 0;
+      let leg = false, skiLine = false;
+      if (this.trick.leg === 1) leg = prog < 0.7;
+      if (this.trick.leg === 2) leg = prog < 0.3 || (prog > 0.45 && prog < 0.8);
+      if (this.trick.skiLine) skiLine = s.pos[1] - s.surfaceH > 0.31 && prog < 0.85;
+      return { steer: 0, lean: 0.3, load: tuck, leg, skiLine };
     }
     if (this.landT === 1e9) this.landT = sim.time;
     return { steer: 0, lean: 0.3, load: sim.time - this.landT < 0.3 };
