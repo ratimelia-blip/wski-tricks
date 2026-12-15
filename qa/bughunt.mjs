@@ -2,7 +2,7 @@ import { chromium } from 'playwright';
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome', args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
 const ctx = await browser.newContext({ viewport:{width:780,height:360}, isMobile:true, hasTouch:true });
 const page = await ctx.newPage(); const errs=[]; page.on('pageerror',e=>errs.push(e.message)); page.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
-await page.goto('http://localhost:4173/'); await page.waitForTimeout(400);
+await page.goto('http://localhost:4173/'); await page.evaluate(()=>{localStorage.clear(); localStorage.setItem('wski-tricks.settings.v1', JSON.stringify({tutorialSeen:true}));}); await page.reload(); await page.waitForTimeout(400);
 // Pro + very low speed to force a real fall through the UI
 await page.tap('text=Pro (less reflex help)');
 await page.tap('#go'); await page.waitForTimeout(1500);
