@@ -171,7 +171,7 @@ $('btn-cam').addEventListener('click', () => {
 });
 $('btn-toe').addEventListener('click', () => {
   if (!sim || sim.skier.fallen) return;
-  if (sim.skier.toe) { sim.skier.fall('released'); return; }
+  if (sim.skier.toe) { if (!sim.skier.endToeHold()) ui.toast('Ski straight and steady to take the handle back in your hands'); return; }
   if (!sim.skier.startToeHold()) ui.toast('Ski straight and steady (facing forward) to put your foot in the toe strap');
 });
 $('btn-dbg').style.display = settings.debug ? '' : 'none';
@@ -274,7 +274,7 @@ function frame(now: number) {
   ui.hud(sim, settings.debug);
   if (comp) { $('restart').style.display = 'none'; course.bob(sim.time); }
   ui.compHud(comp, sim);
-  $('btn-toe').textContent = sim.skier.toe ? 'Release' : 'Toe';
+  $('btn-toe').textContent = sim.skier.toe ? 'Hands' : 'Toe';
   if (settings.debug) $('debug').textContent += `\nfps ${fps.v.toFixed(0)}  draw calls ${renderer.info.render.calls}`;
 
   function burst(n: number, up: number) {

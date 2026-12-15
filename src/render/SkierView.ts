@@ -156,7 +156,7 @@ export class SkierView {
     // toe-hold: the rear foot leaves its toe plate and goes into the rope's strap (blending in while
     // the skier gets into it); the standing leg carries everything
     const H0 = new THREE.Vector3(handle[0], handle[1], handle[2]);
-    const toeBlend = s.toe ? 1 - s.toeTransition / TOE.transitionTime : 0;
+    const toeBlend = s.toe ? 1 - s.toeTransition / TOE.transitionTime : s.handTransition > 0 ? s.handTransition / TOE.transitionTime : 0;
     let footRT = footR.clone().lerp(H0, toeBlend);
     // stepover: free leg lifted high and swung over the line; ski-line: knees tucked to the chest
     if (s.legUp && !s.toe) footRT = hip.clone().addScaledVector(UP, -0.25).addScaledVector(right, 0.35).addScaledVector(fwd, 0.25);
@@ -170,7 +170,7 @@ export class SkierView {
     const H = new THREE.Vector3(handle[0], handle[1], handle[2]);
     const shL = chest.clone().addScaledVector(right, -0.2).addScaledVector(chestLean, -0.04);
     const shR = chest.clone().addScaledVector(right, 0.2).addScaledVector(chestLean, -0.04);
-    if (s.toe && toeBlend > 0.5) {
+    if (toeBlend > 0.5) {
       // hands free: arms out for balance on one leg
       this.handleL.copy(shL).addScaledVector(right, -0.5).addScaledVector(UP, -0.15).addScaledVector(fwd, 0.1);
       this.handleR.copy(shR).addScaledVector(right, 0.5).addScaledVector(UP, -0.15).addScaledVector(fwd, 0.1);

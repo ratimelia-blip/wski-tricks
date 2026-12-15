@@ -61,6 +61,7 @@ export class SkierPhysics {
    *  load path: the rope pulls low (at the foot), the skier balances on ONE leg (9.21i, Part 8). */
   hold: 'hand' | 'toe' = 'hand';
   toeTransition = 0;
+  handTransition = 0; // s left while the foot comes out of the strap and the hands take the handle
   /** free leg lifted (stepover) / ski tucked over the line (ski-line) — measured by the recogniser */
   legUp = false; skiLineUp = false; // s left while the free foot goes into the strap (unstable, hands letting go)
   get toe() { return this.hold === 'toe'; }
@@ -69,7 +70,7 @@ export class SkierPhysics {
   reset(x: number, z: number, speed: number, yaw = 0) {
     this.pos = [x, 0, z]; // y snapped to the surface on the first step
     this.vel = [speed, 0, 0];
-    this.hold = 'hand'; this.toeTransition = 0;
+    this.hold = 'hand'; this.toeTransition = 0; this.handTransition = 0;
     this.yaw = yaw; this.yawRate = 0; this.relYaw = 0; this.flipAngle = 0; this.flipRate = 0; this.maxFlipAbs = 0; this.windRot = 0; this.windFlip = 0; this.gBal = GRAVITY; this.loadAvg = GRAVITY; this.gEff = GRAVITY;
     this.roll = 0; this.rollRate = 0;
     this.pitch = 0.33; this.pitchRate = 0; this.rollEqSeen = 0; this.pitchEqSeen = 0.33;
@@ -95,6 +96,15 @@ export class SkierPhysics {
       const a = 1 - this.toeTransition / TOE.transitionTime, sm = a * a * (3 - 2 * a);
       const handP = this.handHandlePos(ropeDir);
       return [handP[0] + (toeP[0] - handP[0]) * sm, handP[1] + (toeP[1] - handP[1]) * sm, handP[2] + (toeP[2] - handP[2]) * sm];
+    }
+    if (this.handTransition > 0) {
+      // reverse of the above: the hands take the handle off the foot
+      const hx = ropeDir[0], hz = ropeDir[2];
+      const n = Math.hypot(hx, hz) || 1;
+      const toeP: V3 = [this.pos[0] + (hx / n) * TOE.footReach, this.pos[1] + TOE.strapHeight, this.pos[2] + (hz / n) * TOE.footReach];
+      const a = 1 - this.handTransition / TOE.transitionTime, sm = a * a * (3 - 2 * a);
+      const handP = this.handHandlePos(ropeDir);
+      return [toeP[0] + (handP[0] - toeP[0]) * sm, toeP[1] + (handP[1] - toeP[1]) * sm, toeP[2] + (handP[2] - toeP[2]) * sm];
     }
     return this.handHandlePos(ropeDir);
   }
@@ -122,6 +132,13 @@ export class SkierPhysics {
   startToeHold(): boolean {
     if (this.hold === 'toe' || this.airborne || this.fallen || Math.abs(this.yawRate) > 1 || Math.abs(this.relYaw) > 0.4) return false;
     this.hold = 'toe'; this.toeTransition = TOE.transitionTime; this.events.push('toe-on');
+    return true;
+  }
+
+  /** Take the foot out of the strap and the handle back in the hands. Only from a steady position. */
+  endToeHold(): boolean {
+    if (this.hold !== 'toe' || this.toeTransition > 0 || this.airborne || this.fallen || Math.abs(this.yawRate) > 1) return false;
+    this.hold = 'hand'; this.handTransition = TOE.transitionTime; this.events.push('toe-off');
     return true;
   }
 
@@ -233,7 +250,7 @@ export class SkierPhysics {
       const plane = carveFactor(uf, us);
       const assist = 1 - (1 - BALANCE.rollAssist) * plane;
       let rollCmd = this.rollEqSeen * assist + pRoll;
-      const oneLeg = (this.toe ? TOE.balanceFactor * (this.toeTransition > 0 ? 0.6 : 1) : 1) * (this.legUp ? TOE.balanceFactor : 1);
+      const oneLeg = (this.toe ? TOE.balanceFactor * (this.toeTransition > 0 ? 0.6 : 1) : this.handTransition > 0 ? TOE.balanceFactor * 0.6 : 1) * (this.legUp ? TOE.balanceFactor : 1);
       const margin = this.balanceMargin * oneLeg;
       rollCmd = clamp(rollCmd, this.rollEqSeen - margin, this.rollEqSeen + margin);
       rollCmd = clamp(rollCmd, -BALANCE.maxRoll, BALANCE.maxRoll);
@@ -358,6 +375,7 @@ export class SkierPhysics {
     if (tension > limit * m * GRAVITY) { this.gripT += dt; if (this.gripT > ROPE.gripLimitTime) this.fall(this.toe ? 'toe-strap-pulled-off' : 'handle-pulled-away'); }
     else this.gripT = 0;
     if (this.toeTransition > 0) this.toeTransition = Math.max(0, this.toeTransition - dt);
+    if (this.handTransition > 0) this.handTransition = Math.max(0, this.handTransition - dt);
 
     // ---- fall checks from balance ----
     if (!this.airborne && !this.fallen) {

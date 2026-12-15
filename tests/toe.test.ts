@@ -77,6 +77,15 @@ describe('Gate 5 — toe-hold (dedicated physics, not a re-labelled hand trick)'
     expect(run(true)).toBe(true);
   });
 
+  it('Hands: back from the strap to the handle without falling', () => {
+    const sim = toeSim();
+    expect(sim.skier.endToeHold()).toBe(true);
+    wait(sim, 4);
+    expect(sim.skier.hold).toBe('hand');
+    expect(sim.skier.fallen).toBe(false);
+    expect(sim.handle[1] - sim.skier.pos[1]).toBeGreaterThan(0.6); // handle back at hip height
+  });
+
   it('cannot go into the strap mid-rotation or in the air', () => {
     const sim = new Simulation({ speedKmh: 29, ropeLength: 13, wakeScale: 1 });
     wait(sim, 2);
