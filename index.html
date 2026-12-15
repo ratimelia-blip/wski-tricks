@@ -20,6 +20,13 @@
     #pop { position: fixed; right: calc(var(--sa-r) + 6vw); bottom: calc(var(--sa-b) + 8vh); width: 112px; height: 112px; border-radius: 50%; background: rgba(242,194,48,.22); border: 3px solid rgba(242,194,48,.85); display: grid; place-items: center; font-weight: 800; letter-spacing: .06em; font-size: 15px; text-align: center; line-height: 1.15; }
     #pop.left { right: auto; left: calc(var(--sa-l) + 6vw); }
     #pop.active { background: rgba(242,194,48,.6); transform: scale(.94); }
+    #pop span { display: block; transform: rotate(var(--rot, 0deg)); transition: transform .05s; }
+    #trick:not(:empty) { background: rgba(8,22,32,.6); border-radius: 10px; padding: 4px 12px; }
+    #trick { position: fixed; top: calc(var(--sa-t) + 80px); left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 20px; text-shadow: 0 2px 4px #000c; z-index: 3; pointer-events: none; text-align: center; max-width: 70vw; }
+    #trick small { display: block; font-size: 12px; font-weight: 600; opacity: .9; }
+    #trick.ok { color: #9be38a; } #trick.no { color: #ffb4a6; }
+    #tlog { position: fixed; right: calc(var(--sa-r) + 10px); top: calc(var(--sa-t) + 58px); z-index: 3; font-size: 11px; line-height: 1.45; text-align: right; background: var(--panel); border-radius: 8px; padding: 4px 8px; pointer-events: none; max-width: 38vw; }
+    #tlog:empty { display: none; }
     #hud { position: fixed; top: calc(var(--sa-t) + 8px); left: calc(var(--sa-l) + 10px); right: calc(var(--sa-r) + 10px); display: flex; justify-content: space-between; align-items: flex-start; z-index: 3; pointer-events: none; }
     .chip { background: var(--panel); border-radius: 10px; padding: 6px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
     .chip b { font-size: 18px; }
@@ -51,13 +58,15 @@
   <div id="controls">
     <div id="stick-hint">drag here<br>lean / edge<br>pull ↓ = load</div>
     <div id="stick"><div id="knob"></div></div>
-    <div id="pop">HOLD<br>LOAD<br><small style="font-size:10px;font-weight:600">release<br>= POP</small></div>
+    <div id="pop"><span>LOAD<br><small style="font-size:10px;font-weight:600">hold · release = pop</small><br><small style="font-size:11px">⟵ turn ⟶</small></span></div>
   </div>
   <div id="hud">
     <div class="chip"><b id="spd">0</b> km/h<div id="tension"><i></i></div><span id="tn" style="font-size:11px;opacity:.75">rope 0 N</span></div>
     <div id="topbtns"><button class="ui-btn" id="btn-cam">Cam</button><button class="ui-btn" id="btn-dbg">Dbg</button><button class="ui-btn" id="btn-menu">Menu</button></div>
   </div>
   <div id="state"></div>
+  <div id="trick"></div>
+  <div id="tlog"></div>
   <button class="ui-btn" id="restart">Restart ↻</button>
   <div id="debug"></div>
   <div id="menu"><div class="card" id="menu-card"></div></div>

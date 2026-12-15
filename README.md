@@ -51,6 +51,25 @@ not meaningful), APK build (Android SDK not reachable from the workspace → bui
 toe-hold (M5); no audio yet; athlete is procedural, not a scanned/rigged model; rope visual is drawn
 2.2 cm thick for readability; course buoys not placed (9.23 geometry is a drawing only).
 
+## Milestone 2 report — surface tricks
+**Code implemented**: right-pad rotation control (quick sideways drag = turn; hold-then-drag = load+turn),
+Q/E on keyboard; leg-driven yaw torque with a force–velocity limit; tracking reflex only near F/B (it never
+finishes a rotation for the player); stop-and-hold reflex when released sideways (side slides); rope yaw
+torque (sideways is unstable); body lean kept in the travel frame so leaning back from the boat survives a
+rotation; edge decoupled from lean when the ski is across the travel (angulation) — edging INTO a slide
+catches an edge; arm/line damping; handle stays at the hips in every orientation.
+`src/tricks/TrickRecognitionEngine.ts`: hesitation-to-hesitation segmentation (9.21a), integrated rotation,
+F/B start/end, side slide with measured 90° stop (9.21c), 0.8 s recovery window (9.16a/9.17b), tentative
+reverse labelling (9.21h), chart values for 1 ski, scoring log. HUD shows measured rotation and reasons.
+
+**Tested**: 42 automated tests pass (11 new Gate 2 cases: B, F, O/RO, 5B, 5F, 7F, 270° not a 360,
+side slide credited / no-stop rejected / wiggle rejected, edge catch, fall in recovery window,
+no credit while fallen, single recording). Browser touch play-test: B, F, O credited from real drags.
+
+**Not verified / limits**: on a phone; whether the difficulty matches real skiing (needs an expert —
+you); side slides by touch are hard to stop at 90° (fast drags overshoot — the playtest once slid across the
+wake and fell); toe-hold, wake tricks, official sequence scoring still to come; reverse label is tentative.
+
 ## Rulebook anomalies found (IWWF 2026, 9.22)
 See `RULEBOOK_ANOMALIES` in `src/rules/trickDatabase.ts` (duplicate TWB row, missing #51/#64, unnumbered
 W9F/WL7B, BFLLB described but not charted, substitution c lists #48, etc.).

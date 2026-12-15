@@ -1,0 +1,13 @@
+import { Simulation } from '../src/sim/Simulation';
+const sim = new Simulation({ speedKmh: 29, ropeLength: 13, wakeScale: 1 });
+sim.tricks.onResult = (a) => console.log('RESULT', sim.tricks.scoringLog.at(-1));
+const run=(sec:number, inp:any)=>{for(let i=0;i<sec*120;i++){sim.step(inp); }};
+const rel=()=> (sim.skier.relYaw*180/Math.PI);
+const rotUntil=(dir:number, deg:number, max=3)=>{ let acc=0, last=rel(); for(let i=0;i<max*120;i++){ sim.step({steer:0,lean:0.3,load:false,rotate:dir}); const r=rel(); let d=r-last; if(d>180)d-=360; if(d<-180)d+=360; acc+=d; last=r; if(Math.abs(acc)>=deg) return acc;} return acc; };
+run(2,{steer:0,lean:0,load:false});
+console.log('180 right', rotUntil(1,150).toFixed(0)); run(1.5,{steer:0,lean:0.3,load:false}); console.log('state',rel().toFixed(0),sim.skier.fallReason, 'T', sim.rope.tension.toFixed(0));
+console.log('180 back left', rotUntil(-1,150).toFixed(0)); run(1.5,{steer:0,lean:0.3,load:false}); console.log('state',rel().toFixed(0),sim.skier.fallReason);
+console.log('360 right', rotUntil(1,320).toFixed(0)); run(1.5,{steer:0,lean:0.3,load:false}); console.log('state',rel().toFixed(0),sim.skier.fallReason);
+console.log('360 left', rotUntil(-1,320).toFixed(0)); run(1.5,{steer:0,lean:0.3,load:false}); console.log('state',rel().toFixed(0),sim.skier.fallReason);
+console.log('side right', rotUntil(1,80).toFixed(0)); run(0.3,{steer:0,lean:0.3,load:false}); console.log('at', rel().toFixed(0)); rotUntil(-1,50); run(1.5,{steer:0,lean:0.3,load:false}); console.log('state',rel().toFixed(0),sim.skier.fallReason);
+for (const l of sim.tricks.attempts) console.log(l.log.join(' | '));

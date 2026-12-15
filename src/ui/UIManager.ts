@@ -3,6 +3,7 @@ import { FALL_TEXT } from '../core/types';
 import type { Settings, Quality } from '../core/SettingsManager';
 import { CAMERA_LABEL, CAMERA_MODES, CameraMode } from '../render/CameraController';
 import type { Simulation } from '../sim/Simulation';
+import type { TrickAttempt } from '../tricks/TrickRecognitionEngine';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -36,7 +37,7 @@ export class UIManager {
     const s = this.settings;
     const c = $('menu-card'); c.innerHTML = '';
     const h = document.createElement('h1');
-    h.innerHTML = 'Waterski Tricks <small>Milestone 1 · core skiing simulation — trick scoring arrives in later milestones</small>';
+    h.innerHTML = 'Waterski Tricks <small>Milestone 2 · skiing + surface tricks (practice) — wake tricks & official scoring in later milestones</small>';
     c.appendChild(h);
     // hidden developer mode: tap the title 5 times
     let taps = 0; h.onclick = () => { if (++taps >= 5) { taps = 0; s.debug = !s.debug; this.onChange(); document.getElementById('btn-dbg')!.style.display = s.debug ? '' : 'none'; } };
@@ -53,7 +54,7 @@ export class UIManager {
     const go = document.createElement('button'); go.id = 'go'; go.textContent = 'SKI ▶'; go.onclick = () => this.onStart();
     c.appendChild(go);
     const n = document.createElement('div'); n.className = 'note';
-    n.innerHTML = 'How to ski: drag the left stick sideways to lean and edge the ski; pull it down to lean back against the rope. Cut toward the wake, HOLD the right pad while you edge up the wake to load, and RELEASE at the top to pop. Over-lean, hit the wake badly or land sideways and you fall.<br>Rulebook: IWWF World Waterski Rules 2026 — trick values effective 1 Nov 2026 loaded (scoring not active yet).';
+    n.innerHTML = 'How to ski: drag the left stick sideways to lean and edge the ski; pull it down to lean back against the rope. Cut toward the wake, HOLD the right pad while you edge up the wake to load, and RELEASE at the top to pop. Over-lean, hit the wake badly or land sideways and you fall.<br>Surface tricks: quick sideways DRAG on the right pad rotates the ski (180, 360, 540, 720); let go to stop. Side slide = turn 90°, let go (stop), drag back. Keep the ski flat (stick centred) while turning or you catch an edge.<br>Rulebook: IWWF World Waterski Rules 2026 — trick values effective 1 Nov 2026 loaded (scoring not active yet).';
     c.appendChild(n);
   }
 
@@ -81,11 +82,33 @@ export class UIManager {
         `height ${t.height.toFixed(2)} m  vy ${t.vy.toFixed(2)}  air ${t.airborne}`,
         `wake ${t.wakeRegion}  half-width ${t.wakeHalfWidth.toFixed(2)} m  amp ${sim.wake.amp.toFixed(2)} m`,
         `load ${(t.crouch * 100).toFixed(0)}%  g_eff ${sim.skier.gEff.toFixed(1)}`,
-        `trick state: — (Milestone 2)   scoring: — (Milestone 4)`,
+        `trick ${sim.tricks.phase}  facing ${sim.tricks.facing}  rel ${(sim.skier.relYaw * 57.3).toFixed(0)}°  rot ${sim.tricks.current ? sim.tricks.current.rotationDeg.toFixed(0) + '°' : '—'}`,
+        `last: ${sim.tricks.scoringLog[sim.tricks.scoringLog.length - 1] ?? '—'}`,
         `fall ${t.fallReason}`,
       ].join('\n');
     }
   }
 
   noteLanding(time: number) { this.lastLanding = time; }
+
+  private trickTimer = 0;
+  private recent: string[] = [];
+  /** Feedback shows what was MEASURED (rotation, stop, fall) — not just a verdict. */
+  trickResult(a: TrickAttempt) {
+    const el = $('trick');
+    const name = a.code ? `${a.reverse ? 'R' : ''}${a.code}` : 'No trick';
+    if (a.credited) {
+      el.className = 'ok';
+      el.innerHTML = `${name} ✓ ${a.value ?? ''}<small>${a.direction} · ${Math.abs(a.rotationDeg).toFixed(0)}° measured · trick credited (practice)</small>`;
+    } else {
+      el.className = 'no';
+      el.innerHTML = `${name} ✗<small>${a.reasons.join(' · ')} (${Math.abs(a.rotationDeg).toFixed(0)}° measured)</small>`;
+    }
+    clearTimeout(this.trickTimer);
+    this.trickTimer = window.setTimeout(() => { el.textContent = ''; }, 2600);
+    this.recent.unshift(a.credited ? `${name} ✓ ${a.value ?? ''}` : `${name} ✗`);
+    this.recent = this.recent.slice(0, 5);
+    $('tlog').innerHTML = this.recent.join('<br>');
+  }
+  clearTricks() { this.recent = []; $('tlog').innerHTML = ''; $('trick').textContent = ''; }
 }

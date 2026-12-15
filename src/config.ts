@@ -32,7 +32,7 @@ export const ROPE = {
   minLength: 9,
   maxLength: 18,
   stiffness: 8000, // N/m — low-stretch trick line
-  damping: 640, // N·s/m (~0.4 of critical for an 80 kg skier)
+  damping: 1400, // N·s/m (~0.9 of critical): line + the skier's arms absorbing load changes
   gripLimitN: 2.4, // × body weight: sustained tension above this pulls the handle out of the hands
   gripLimitTime: 0.25, // s
   visualSegments: 28,
@@ -42,7 +42,7 @@ export const SKIER = {
   mass: 75, // kg incl. ski
   comHeight: 0.98, // m above ski when standing in skiing position
   legLength: 0.92,
-  armReach: 0.5, // handle distance in front of hips
+  armReach: 0.38, // handle distance in front of hips
   inertiaYaw: 1.6, // kg·m² (body+ski about vertical axis, arms in)
   inertiaRoll: 14,
   inertiaPitch: 15,
@@ -56,16 +56,23 @@ export const SKI = {
   // Hydrodynamics (GAME-calibrated so steady tow tension ≈ 0.3–0.4 × body weight)
   dragAlong: 4.0, // N/(m/s)² along the ski
   dragAirBody: 0.36,
-  slipQuadFlat: 14, // lateral resistance with flat ski — trick skis slide (no fin)
-  slipQuadEdge: 90, // extra lateral resistance at full edge
-  slipLinear: 40,
+  slipQuadFlat: 6, // lateral resistance with flat ski — trick skis slide (no fin)
+  slipQuadEdge: 35, // extra lateral resistance at full edge
+  slipLinear: 22,
   maxEdgeRad: 0.75, // ~43°
   steerGain: 0.0, // heading follows travel; side force comes from the edge (carveGain)
   planingSpeed: 6.5, // m/s (~23 km/h) above which an edged ski fully supports the lean // ski heading offset from travel per rad of edge
   yawKp: 260,
   yawKd: 34,
-  maxYawTorque: 160,
-  yawHydroDamp: 18,
+  maxYawTorque: 320,
+  yawHydroDamp: 9,
+  rotTorque: 110, // N·m the skier can twist the ski with on the water (≈180° in ~0.45 s at speed)
+  maxHoldTorque: 320, // N·m legs can use to stop/hold a sideways ski
+  catchEdge: 0.18, // rad of edge INTO a side-slip of > 2.2 m/s that digs in and throws the skier
+  maxSpin: 9, // rad/s the legs can drive a surface rotation at
+  trackWindow: 1.13, // rad (65°): tracking reflex only acts this close to forward/backward
+  ropeYawArm: 0.05, // m effective lever of the rope on body yaw (handle at the hips)
+  airHandleFactor: 0.25, // fraction of rotTorque available in the air by pulling on a taut rope
 };
 
 export const BALANCE = {
@@ -73,6 +80,7 @@ export const BALANCE = {
   // maxAcc below g/h (~10 rad/s²) means a large mismatch with the force equilibrium cannot be held.
   rollKp: 30, rollKd: 9, maxRollAcc: 3.8,
   pitchKp: 30, pitchKd: 8, maxPitchAcc: 7.5,
+  maxRecoverAcc: 11, // rad/s² when moving toward the force equilibrium
   rollAssist: 0.35, // fraction of the force-equilibrium lean the skier tracks automatically
   reactionTime: 0.12, // s lag of the skier's perception of the equilibrium lean
   maxLateralForceBW: 1.2, // ski lateral force cap (× body weight)

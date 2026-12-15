@@ -1,7 +1,7 @@
 import { BALANCE, GRAVITY, POP, ROPE, SKI, SKIER } from '../config';
 import { V3, clamp, wrap } from '../core/vec';
 import { FallReason, SkierInput } from '../core/types';
-import { skiHydro } from './SkiController';
+import { skiHydro, carveFactor } from './SkiController';
 import type { WakeGenerator } from './WakeGenerator';
 
 /**
@@ -39,8 +39,13 @@ export class SkierPhysics {
   private prevLoad = false;
   private firstStep = true;
   loadAvg = GRAVITY;
+  gBal = GRAVITY;
+  private absorbHeld = false;
   /** Optional yaw command override for trick systems (Milestone 2+). */
   yawCommand: number | null = null;
+  /** ski yaw relative to the direction of travel (0 = forward, ±π = backward) */
+  relYaw = 0;
+  private holdRel: number | null = null;
   /** rad: how far beyond the supported lean the skier will go (difficulty). */
   balanceMargin = BALANCE.assistedMargin;
   events: string[] = [];
@@ -48,7 +53,7 @@ export class SkierPhysics {
   reset(x: number, z: number, speed: number, yaw = 0) {
     this.pos = [x, 0, z]; // y snapped to the surface on the first step
     this.vel = [speed, 0, 0];
-    this.yaw = yaw; this.yawRate = 0;
+    this.yaw = yaw; this.yawRate = 0; this.relYaw = 0; this.gBal = GRAVITY; this.loadAvg = GRAVITY; this.gEff = GRAVITY;
     this.roll = 0; this.rollRate = 0;
     this.pitch = 0.33; this.pitchRate = 0; this.rollEqSeen = 0; this.pitchEqSeen = 0.33;
     this.crouch = 0; this.airborne = false; this.airTime = 0;
@@ -58,17 +63,40 @@ export class SkierPhysics {
     this.firstStep = true;
   }
 
-  /** Handle (hands) position: in front of the hips, toward the rope. */
+  /**
+   * Handle (hands) position: in front of the hips when facing the boat, at the side when sideways,
+   * behind the back when skiing backward (hands follow the body, the rope follows the hands).
+   */
   handlePos(ropeDir: V3): V3 {
-    const h = SKIER.comHeight * (0.95 - 0.25 * this.crouch) * Math.cos(this.pitch);
-    const back = Math.sin(this.pitch) * SKIER.comHeight * 0.8;
+    // The hands keep the handle close to the hips on the boat side in every orientation (the arms pass it
+    // around the body); only lean and crouch move it. Keeping the reach smooth avoids fake rope jerks.
+    const c = this.facingRope(ropeDir);
+    const h = SKIER.comHeight * (0.95 - 0.25 * this.crouch) * Math.cos(this.pitch) - (c < 0 ? 0.1 * -c : 0);
     const hx = ropeDir[0], hz = ropeDir[2];
     const n = Math.hypot(hx, hz) || 1;
-    return [
-      this.pos[0] + (hx / n) * (SKIER.armReach - back),
-      this.pos[1] + h,
-      this.pos[2] + (hz / n) * (SKIER.armReach - back),
-    ];
+    // body lean toward/away from the boat carries the hips (and hands) with it
+    const leanToBoat = (-this.pitch * Math.cos(this.relYaw) - this.roll * Math.sin(this.relYaw)) * SKIER.comHeight * 0.8;
+    const reach = SKIER.armReach + leanToBoat;
+    return [this.pos[0] + (hx / n) * reach, this.pos[1] + h, this.pos[2] + (hz / n) * reach];
+  }
+
+  /** cos of the angle between the skier's facing (ski tip) and the direction to the boat. */
+  facingRope(ropeDir: V3) {
+    const n = Math.hypot(ropeDir[0], ropeDir[2]) || 1;
+    return (Math.cos(this.yaw) * ropeDir[0] + Math.sin(this.yaw) * ropeDir[2]) / n;
+  }
+
+  /**
+   * Body lean is a WORLD quantity (e.g. leaning back from the boat). roll/pitch are its components in
+   * the ski frame, so when the ski turns under the skier they must be re-projected, not carried along.
+   */
+  private rotateLean(d: number) {
+    if (d === 0) return;
+    const c = Math.cos(d), sn = Math.sin(d);
+    const rot = (r: number, p: number): [number, number] => [p * sn + r * c, p * c - r * sn];
+    [this.roll, this.pitch] = rot(this.roll, this.pitch);
+    [this.rollRate, this.pitchRate] = rot(this.rollRate, this.pitchRate);
+    [this.rollEqSeen, this.pitchEqSeen] = rot(this.rollEqSeen, this.pitchEqSeen);
   }
 
   fall(reason: FallReason) {
@@ -101,17 +129,24 @@ export class SkierPhysics {
     if (!this.airborne) {
       // Edge = signed body roll relative to the ski's right axis (skiing backward flips the sign
       // of the body lean relative to the travel direction, but roll is body-referenced so it holds).
-      const hyd = skiHydro(uf, us, this.roll, speedH, m * Math.max(2, this.gEff));
+      // Edge angle: when the ski runs along its travel the body's inclination puts it on edge; when it is
+      // turned across the travel (rotations, side slides) the skier keeps it flat with ankles/knees
+      // (angulation), otherwise the uphill edge would hockey-stop the ski.
+      const align = speedH > 0.5 ? (uf / speedH) ** 4 : 1;
+      const edgeAngle = this.roll * align;
+      // support load, low-passed: the legs/water don't change the load step-to-step (avoids contact chatter)
+      this.gBal += (this.gEff - this.gBal) * Math.min(1, dt / 0.08);
+      const hyd = skiHydro(uf, us, edgeAngle, speedH, m * Math.max(2, this.gBal));
       const cap = BALANCE.maxLateralForceBW * m * GRAVITY;
       hyd.fs = clamp(hyd.fs, -cap, cap);
-      this.edge = hyd.edge * Math.sign(this.roll);
+      this.edge = hyd.edge * Math.sign(edgeAngle);
       this.slipAngle = hyd.slipAngle;
       this.spray = hyd.spray;
       Fx += hyd.ff * fx + hyd.fs * sx;
       Fz += hyd.ff * fz + hyd.fs * sz;
 
       // ---- balance: equilibrium lean where water reaction passes through CoM ----
-      const N = m * Math.max(2, this.gEff);
+      const N = m * Math.max(2, this.gBal);
       this.rollEq = Math.atan2(hyd.fs, N);
       // Rope pulls at the hands (≈CoM height) forward; ski drag resists at the feet → lean back.
       this.pitchEq = Math.atan2(-hyd.ff, N);
@@ -120,38 +155,85 @@ export class SkierPhysics {
       const a = Math.min(1, dt / BALANCE.reactionTime);
       this.rollEqSeen += (this.rollEq - this.rollEqSeen) * a;
       this.pitchEqSeen += (this.pitchEq - this.pitchEqSeen) * a;
-      // The player asks for edge; the skier's reflexes keep the lean within `balanceMargin` of what the
-      // water can support (as perceived, with lag). Pro margin lets the player over-lean and fall.
-      let rollCmd = this.rollEqSeen * BALANCE.rollAssist + input.steer * BALANCE.playerLeanRange;
+      // Player lean is given in the TRAVEL frame (stick right = lean to screen-right, pull down = lean
+      // back from the boat) and projected onto the ski frame, so it works facing forward, backward or sideways.
+      // (travel frame = direction of the skier's velocity, so a cut angle does not mix the axes)
+      const relV = speedH > 0.5 ? wrap(this.yaw - Math.atan2(this.vel[2], this.vel[0])) : 0;
+      const lp = input.lean * BALANCE.playerPitchRange, ls = input.steer * BALANCE.playerLeanRange;
+      const pRoll = lp * Math.sin(relV) + ls * Math.cos(relV);
+      const pPitch = lp * Math.cos(relV) - ls * Math.sin(relV);
+      // The lateral (edge) lean is only partly auto-balanced when the ski is planing forward/backward,
+      // because edging itself creates the side force (full auto-tracking would run away). When the ski
+      // slides sideways (side slide / rotation) there is no carve feedback, so reflexes track it fully.
+      const plane = carveFactor(uf, us);
+      const assist = 1 - (1 - BALANCE.rollAssist) * plane;
+      let rollCmd = this.rollEqSeen * assist + pRoll;
       rollCmd = clamp(rollCmd, this.rollEqSeen - this.balanceMargin, this.rollEqSeen + this.balanceMargin);
       rollCmd = clamp(rollCmd, -BALANCE.maxRoll, BALANCE.maxRoll);
-      const pitchCmd = this.pitchEqSeen + input.lean * BALANCE.playerPitchRange;
+      const pitchCmd = this.pitchEqSeen + pPitch;
       const h = SKIER.comHeight;
-      const gOverH = Math.max(2, this.gEff) / h;
-      const rollCtl = clamp(BALANCE.rollKp * (rollCmd - this.roll) - BALANCE.rollKd * this.rollRate, -BALANCE.maxRollAcc, BALANCE.maxRollAcc);
-      const pitchCtl = clamp(BALANCE.pitchKp * (pitchCmd - this.pitch) - BALANCE.pitchKd * this.pitchRate, -BALANCE.maxPitchAcc, BALANCE.maxPitchAcc);
+      const gOverH = Math.max(2, this.gBal) / h;
+      // Reflexes can move the body TOWARD the force equilibrium quickly (recovering), but can only
+      // hold a small lean AWAY from it (over-leaning) — so imbalance is recoverable if caught early.
+      const lim = (ctl: number, toEq: number, hold: number) => {
+        const m = Math.sign(ctl) === Math.sign(toEq) ? BALANCE.maxRecoverAcc : hold;
+        return clamp(ctl, -m, m);
+      };
+      const rollCtl = lim(BALANCE.rollKp * (rollCmd - this.roll) - BALANCE.rollKd * this.rollRate, this.rollEq - this.roll, BALANCE.maxRollAcc);
+      const pitchCtl = lim(BALANCE.pitchKp * (pitchCmd - this.pitch) - BALANCE.pitchKd * this.pitchRate, this.pitchEq - this.pitch, BALANCE.maxPitchAcc);
       this.rollRate += (gOverH * Math.sin(this.roll - this.rollEq) + rollCtl) * dt;
       this.pitchRate += (gOverH * Math.sin(this.pitch - this.pitchEq) + pitchCtl) * dt;
       this.roll += this.rollRate * dt;
       this.pitch += this.pitchRate * dt;
 
-      // ---- ski yaw: legs steer the ski toward the travel direction + edge-induced carve ----
+      // ---- ski yaw ----
+      // (1) Player rotation: hips/legs twist the ski on the water (limited torque).
+      // (2) Tracking reflex: only when the ski is within ±trackWindow of forward or backward and the
+      //     player is not rotating — it never completes a rotation for the player.
+      // (3) Rope: a handle held at the hips pulls the body toward facing / backing the boat; the
+      //     sideways position (90°) is unstable, which is what makes side slides hard to hold.
+      // (4) Water yaw damping grows with speed.
       const velYaw = speedH > 0.5 ? Math.atan2(this.vel[2], this.vel[0]) : this.yaw;
-      const backward = Math.abs(wrap(this.yaw - velYaw)) > Math.PI / 2;
+      const rel = wrap(this.yaw - velYaw);
+      const backward = Math.abs(rel) > Math.PI / 2;
       const track = backward ? velYaw + Math.PI : velYaw;
-      const carve = SKI.steerGain * this.roll * (backward ? -1 : 1);
-      const yawCmd = this.yawCommand ?? track + carve;
-      const tq = clamp(SKI.yawKp * wrap(yawCmd - this.yaw) - SKI.yawKd * this.yawRate, -SKI.maxYawTorque, SKI.maxYawTorque)
-        - SKI.yawHydroDamp * this.yawRate * Math.min(1.5, speedH / 8);
+      const offTrack = Math.abs(wrap(this.yaw - track));
+      let tq = 0;
+      const rot = input.rotate ?? 0;
+      if (Math.abs(rot) > 0.05) {
+        // muscle force–velocity: twisting torque fades as the spin approaches what legs can drive
+        const along = Math.sign(rot) === Math.sign(this.yawRate) ? Math.abs(this.yawRate) / SKI.maxSpin : 0;
+        tq += rot * SKI.rotTorque * Math.max(0, 1 - along);
+        this.holdRel = null;
+      }
+      else if (offTrack >= SKI.trackWindow) {
+        // Rotation released while turned across the travel: the legs stop the spin and hold that
+        // angle (a "stop", e.g. the 90° of a side slide) with limited torque — the rope can still win.
+        if (this.holdRel === null) this.holdRel = rel;
+        tq += clamp(SKI.yawKp * 1.5 * wrap(this.holdRel - rel) - SKI.yawKd * 2 * this.yawRate, -SKI.maxHoldTorque, SKI.maxHoldTorque);
+      } else {
+        this.holdRel = null;
+        const yawCmd = this.yawCommand ?? track;
+        tq += clamp(SKI.yawKp * wrap(yawCmd - this.yaw) - SKI.yawKd * this.yawRate, -SKI.maxYawTorque, SKI.maxYawTorque);
+      }
+      if (tension > 0 && (offTrack >= SKI.trackWindow || Math.abs(rot) > 0.05)) {
+        // (inside the tracking window the legs absorb this; it matters mid-rotation)
+        const ropeYaw = Math.atan2(ropeForce[2], ropeForce[0]);
+        tq -= SKI.ropeYawArm * tension * Math.sin(2 * wrap(this.yaw - ropeYaw));
+      }
+      tq -= SKI.yawHydroDamp * this.yawRate * Math.min(1.5, speedH / 8);
       this.yawRate += (tq / SKIER.inertiaYaw) * dt;
       this.yaw = wrap(this.yaw + this.yawRate * dt);
+      // lean lives in the TRAVEL frame: re-project only by the ski's rotation relative to travel
+      this.rotateLean(wrap(wrap(this.yaw - velYaw) - this.relYaw));
+      this.relYaw = wrap(this.yaw - velYaw);
 
       // ---- caught edge: big side-slip with the ski edged INTO the slide ----
-      if (speedH > 3 && Math.abs(us) > 2.2 && Math.sign(us) === Math.sign(this.roll) && Math.abs(this.roll) > 0.35) {
+      if (speedH > 3 && Math.abs(us) > 2.2 && Math.sign(us) === Math.sign(edgeAngle) && Math.abs(edgeAngle) > SKI.catchEdge) {
         this.fall('caught-edge');
       }
       // ---- pop on release ----
-      if (this.prevLoad && !input.load && this.crouch > POP.minLoadForPop) {
+      if (this.prevLoad && !input.load && this.crouch > POP.minLoadForPop && !this.absorbHeld) {
         // Pop strength depends on how hard the skier was loaded into the water over the last ~0.25 s
         // (edging up the wake face compresses the legs); popping while unweighted is weak.
         const loadFactor = clamp(this.loadAvg / GRAVITY, 0.5, 1.5);
@@ -163,8 +245,14 @@ export class SkierPhysics {
       this.spray = 0;
       this.airTime += dt;
       // No contact → no balance reaction; body keeps its lean and momentum (small air damping).
+      // Angular momentum is conserved in the air except for what the skier can pull from a taut rope
+      // through the handle — a weak effect compared with rotation started on the water.
+      if (tension > 0 && Math.abs(input.rotate ?? 0) > 0.05) this.yawRate += ((input.rotate ?? 0) * SKI.rotTorque * SKI.airHandleFactor / SKIER.inertiaYaw) * dt;
       this.yawRate *= 1 - 0.05 * dt;
       this.yaw = wrap(this.yaw + this.yawRate * dt);
+      const vY = Math.atan2(this.vel[2], this.vel[0]);
+      this.rotateLean(wrap(wrap(this.yaw - vY) - this.relYaw));
+      this.relYaw = wrap(this.yaw - vY);
       // In the air the skier can only change posture (ski vs. body), relaxing toward the commanded
       // lean and a landing stance; there is no water reaction to balance against.
       const rollCmd = input.steer * BALANCE.playerLeanRange * 0.5;
@@ -174,6 +262,9 @@ export class SkierPhysics {
       this.roll += this.rollRate * dt; this.pitch += this.pitchRate * dt;
       this.rollEqSeen = this.roll; this.pitchEqSeen = this.pitch;
     }
+    // a crouch held through a landing is used to absorb it, not as a new pop when released
+    if (this.airborne && input.load) this.absorbHeld = true;
+    if (!input.load) this.absorbHeld = false;
     this.prevLoad = input.load;
 
     // ---- grip limit ----

@@ -3,8 +3,9 @@ export interface SkierInput {
   steer: number; // -1..1  lean/edge left-right (left joystick X)
   lean: number; // -1..1  +1 = lean back / load the rope, -1 = forward (left joystick Y)
   load: boolean; // pop button held = crouch/load; release = extend (pop)
+  rotate?: number; // -1..1 body/ski rotation (right pad drag). + = clockwise seen from above (toward the right)
 }
-export const NEUTRAL_INPUT: SkierInput = { steer: 0, lean: 0, load: false };
+export const NEUTRAL_INPUT: SkierInput = { steer: 0, lean: 0, load: false, rotate: 0 };
 
 export type FallReason =
   | 'none'

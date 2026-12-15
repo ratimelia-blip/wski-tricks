@@ -22,10 +22,16 @@ export class WakeCutBot {
       return { steer: steer * this.side, lean: 0.3, load: false };
     }
     if (this.phase === 'cut') {
-      if (t.airborne) this.phase = 'done';
-      const load = this.pop && !t.airborne && lat > hw + 0.1 && lat < hw + 1.9 && vz < -1;
+      if (t.airborne) { this.phase = 'done'; this.landT = 1e9; }
+      // a skilled skier pops less off a big (slow-speed) wake: start loading later → partial crouch
+      const window = 1.9 * Math.min(1, Math.max(0.45, 0.27 / Math.max(0.05, sim.wake.amp)));
+      const load = this.pop && !t.airborne && lat > hw + 0.1 && lat < hw + window && vz < -1;
       return { steer: -1 * this.side, lean: 0.75, load };
     }
-    return { steer: 0, lean: 0.3, load: false };
+    // after takeoff: hold the crouch to absorb the landing, then release once settled
+    if (sim.skier.airborne) return { steer: 0, lean: 0.3, load: true };
+    if (this.landT === 1e9) this.landT = sim.time;
+    return { steer: 0, lean: 0.3, load: sim.time - this.landT < 0.3 };
   }
+  private landT = 0;
 }

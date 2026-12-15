@@ -59,6 +59,8 @@ function newSim() {
   const pyl = sim.boat.pylon();
   ropeView.reset(new THREE.Vector3(...pyl), new THREE.Vector3(...sim.handle));
   lastEvents = 0;
+  sim.tricks.onResult = (a) => { ui.trickResult(a); input.vibrate(a.credited ? 30 : 10); };
+  ui.clearTricks();
 }
 
 const input = new MobileInputController($('controls'), $('stick'), $('knob'), $('pop'), {

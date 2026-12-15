@@ -20,6 +20,7 @@ export class SkierView {
   private limbs: Record<string, THREE.Mesh> = {};
   private joints: Record<string, THREE.Mesh> = {};
   private head: THREE.Mesh;
+  private bib!: THREE.Mesh;
   private torso: THREE.Mesh;
   private pelvis: THREE.Mesh;
   private tmp = new THREE.Vector3();
@@ -42,8 +43,14 @@ export class SkierView {
       this.joints['knee' + s] = sphere(0.06, skin);
     }
     this.torso = capsule(0.15, vest);
+    // facing cues: competition bib on the chest and a nose, so F/B position is readable at a glance
+    const bib = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.22), new THREE.MeshStandardMaterial({ color: '#f4f4f4', side: THREE.DoubleSide }));
+    bib.position.set(0.152, 0.05, 0); bib.rotation.y = Math.PI / 2; bib.scale.y = 0.5;
+    this.torso.add(bib); this.bib = bib;
     this.pelvis = sphere(0.15, shorts); this.pelvis.scale.set(1, 0.8, 1.25);
     this.head = sphere(0.115, skin);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.06, 6), skin);
+    nose.rotation.x = Math.PI / 2; nose.position.set(0, -0.01, 0.12); this.head.add(nose);
     const hair = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: '#2b1d14' }));
     this.head.add(hair);
 
@@ -126,6 +133,15 @@ export class SkierView {
     this.pelvis.position.copy(hip);
     this.pelvis.quaternion.setFromUnitVectors(UP, lean);
     this.place(this.torso, hip.clone().addScaledVector(lean, 0.08), chest);
+    // give the torso a facing (the capsule alone is rotationally symmetric)
+    {
+      const y = new THREE.Vector3().subVectors(chest, hip).normalize();
+      const x = fwd.clone().addScaledVector(y, -fwd.dot(y)).normalize();
+      const z = new THREE.Vector3().crossVectors(x, y);
+      this.torso.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+      // scale.y holds the capsule length; keep the bib undistorted
+      this.bib.scale.y = 0.5 / Math.max(0.2, this.torso.scale.y);
+    }
     this.head.position.copy(headP);
     this.head.lookAt(headP.clone().add(fwd));
 

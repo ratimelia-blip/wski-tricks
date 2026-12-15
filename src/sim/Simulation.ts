@@ -5,6 +5,7 @@ import { BoatPhysics } from './BoatPhysics';
 import { RopeController } from './RopeController';
 import { SkierPhysics } from './SkierPhysics';
 import { WakeGenerator } from './WakeGenerator';
+import { TrickRecognitionEngine } from '../tricks/TrickRecognitionEngine';
 
 export interface SimSettings { speedKmh: number; ropeLength: number; wakeScale: number }
 
@@ -21,6 +22,8 @@ export class Simulation {
   handle: V3 = [0, 0, 0];
   ropeForce: V3 = [0, 0, 0];
   private acc = 0;
+  /** Trick recognition observes the simulation after every physics step (never drives it). */
+  tricks = new TrickRecognitionEngine(1);
 
   constructor(public settings: SimSettings) {
     this.boat = new BoatPhysics(settings.speedKmh);
@@ -47,6 +50,7 @@ export class Simulation {
     // (+ one step of boat travel, because the boat moves before the line is evaluated each step)
     this.skier.pos[0] += px - horiz - this.handle[0] + this.boat.speed * DT;
     this.syncHandle();
+    this.tricks?.reset();
   }
 
   private syncHandle() {
@@ -75,6 +79,7 @@ export class Simulation {
     const handleVel: V3 = [this.skier.vel[0], this.skier.vel[1], this.skier.vel[2]];
     this.ropeForce = this.rope.compute(pyl, [this.boat.speed, 0, 0], this.handle, handleVel);
     this.skier.step(DT, input, this.ropeForce, this.rope.tension, this.wake);
+    this.tricks.update(this, DT);
   }
 
   /** Lateral offset of the skier from the boat path, and wake region. */

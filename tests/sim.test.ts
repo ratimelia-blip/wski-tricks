@@ -100,6 +100,15 @@ describe('Gate 1 — core simulation', () => {
     });
   }
 
+  it('a crouch held through the landing absorbs it and does not fire a second pop on release', () => {
+    const sim = mk(29);
+    const bot = new WakeCutBot(1, 2.6, true);
+    for (let i = 0; i < 120 * 25 && !(bot.phase === 'done' && !sim.skier.airborne); i++) sim.step(bot.input(sim));
+    const pops = sim.skier.events.filter((e) => e === 'pop').length;
+    for (let i = 0; i < 120; i++) sim.step(bot.input(sim)); // releases the absorb crouch after 0.3 s
+    expect(sim.skier.events.filter((e) => e === 'pop').length).toBe(pops);
+  });
+
   it('the pop adds height over an un-popped crossing', () => {
     const h = (pop: boolean) => {
       const sim = mk(30); const bot = new WakeCutBot(1, 2.6, pop); let m = 0;
